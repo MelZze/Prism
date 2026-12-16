@@ -1,1 +1,1 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/TON_USER/monhub/main/hub.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/MelZze/Prism/main/hub.lua"))()
