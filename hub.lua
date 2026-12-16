@@ -14,7 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 -- ═══════════════ CONFIG ═══════════════
 local HUB_NAME = "Mon Hub"
 local VERSION = "1.0"
-local KEY = "MONKEY123" -- la key que les gens doivent taper (a changer)
+local KEY = "1234" -- la key que les gens doivent taper (a changer)
 local DISCORD = "https://discord.gg/tonserveur"
 
 -- ═══════════════ COULEURS (Voxel Black) ═══════════════
