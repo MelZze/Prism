@@ -25,13 +25,22 @@ local SCRIPTS = {
 -- ============================================
 -- GUI
 -- ============================================
-local old = playerGui:FindFirstChild("MonHub")
-if old then old:Destroy() end
+-- On nettoie les anciennes instances (PlayerGui + CoreGui)
+local pg = playerGui:FindFirstChild("MonHub")
+if pg then pg:Destroy() end
+local cg = game:GetService("CoreGui"):FindFirstChild("MonHub")
+if cg then cg:Destroy() end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "MonHub"
 gui.ResetOnSpawn = false
-gui.Parent = playerGui
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- On l'attache aux DEUX endroits : PlayerGui (executeurs) + CoreGui (roblox classic)
+local ok = pcall(function() gui.Parent = playerGui end)
+if not ok or not gui.Parent then
+    gui.Parent = game:GetService("CoreGui")
+end
 
 -- Fond (drag pour mobile)
 local drag = Instance.new("Frame")
