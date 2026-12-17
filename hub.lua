@@ -1443,8 +1443,7 @@ local function addScriptCard(name, desc, gameName, url, index)
         tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
     end)
 
-    -- Hover sur card
-    card.MouseEnter = nil
+    -- Hover sur card (via un TextButton transparent qui capte MouseEnter/Leave)
     local hoverDetector = Instance.new("TextButton")
     hoverDetector.BackgroundTransparency = 1
     hoverDetector.Text = ""
