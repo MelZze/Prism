@@ -521,15 +521,24 @@ local keySaved    = false
 local tabButtons  = {}
 
 -- ═══════════════ CARD SCRIPT ═══════════════
-local function addScriptCard(name, desc, gameName, url)
+local function addScriptCard(name, desc, gameName, url, index)
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -4, 0, 62)
     card.BackgroundColor3 = C.card
+    card.BackgroundTransparency = 1
     card.BorderSizePixel = 0
     card.ClipsDescendants = true
     card.Parent = content
     corner(card, 8)
-    local cStroke = stroke(card, C.border, 1, 0.5)
+    local cStroke = stroke(card, C.border, 1, 1)
+
+    -- Entrée staggered (fade + slide)
+    local origPos = card.Position
+    card.Position = origPos + UDim2.fromOffset(20, 0)
+    task.delay((index or 0) * 0.04, function()
+        tween(card, TI_MED, { BackgroundTransparency = 0, Position = origPos })
+        tween(cStroke, TI_MED, { Transparency = 0.5 })
+    end)
 
     -- Icone à gauche
     local iconBox = Instance.new("Frame")
@@ -657,7 +666,7 @@ local function render()
             for _, s in ipairs(gameData.scripts) do
                 if q == "" or string.find(string.lower(s.name), q, 1, true)
                 or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
-                    addScriptCard(s.name, s.desc, gameData.name, s.url)
+                    addScriptCard(s.name, s.desc, gameData.name, s.url, count)
                     count = count + 1
                 end
             end
@@ -808,83 +817,79 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
--- ═══════════════ KEY SCREEN ═══════════════
-local function showKeyScreen()
-    local overlay = Instance.new("Frame")
-    overlay.Name = "KeyOverlay"
-    overlay.Size = UDim2.new(1, 0, 1, 0)
-    overlay.BackgroundColor3 = C.bg
-    overlay.BackgroundTransparency = 0.05
-    overlay.ZIndex = 20
-    overlay.Parent = main
-    corner(overlay, 12)
-
+-- ═══════════════ KEY SCREEN (standalone, avant le hub) ═══════════════
+local function showKeyScreen(onSuccess)
     local box = Instance.new("Frame")
+    box.Name = "KeyWindow"
     box.AnchorPoint = Vector2.new(0.5, 0.5)
     box.Position = UDim2.fromScale(0.5, 0.5)
-    box.Size = UDim2.fromOffset(320, 200)
-    box.BackgroundColor3 = C.panel
+    box.Size = UDim2.fromOffset(360, 240)
+    box.BackgroundColor3 = C.bg
     box.BorderSizePixel = 0
-    box.ZIndex = 21
-    box.Parent = overlay
-    corner(box, 10)
-    stroke(box, C.border, 1, 0.3)
+    box.Parent = gui
+    corner(box, 12)
+    stroke(box, C.border, 1, 0.2)
 
     local logo2 = Instance.new("Frame")
     logo2.AnchorPoint = Vector2.new(0.5, 0)
-    logo2.Position = UDim2.new(0.5, 0, 0, 24)
-    logo2.Size = UDim2.fromOffset(36, 36)
+    logo2.Position = UDim2.new(0.5, 0, 0, 28)
+    logo2.Size = UDim2.fromOffset(44, 44)
     logo2.BackgroundColor3 = C.accent
     logo2.BorderSizePixel = 0
-    logo2.ZIndex = 22
     logo2.Parent = box
-    corner(logo2, 8)
+    corner(logo2, 10)
 
     local logo2In = Instance.new("Frame")
     logo2In.AnchorPoint = Vector2.new(0.5, 0.5)
     logo2In.Position = UDim2.fromScale(0.5, 0.5)
-    logo2In.Size = UDim2.fromOffset(14, 14)
+    logo2In.Size = UDim2.fromOffset(18, 18)
     logo2In.BackgroundColor3 = C.bg
     logo2In.BorderSizePixel = 0
-    logo2In.ZIndex = 23
     logo2In.Parent = logo2
-    corner(logo2In, 3)
+    corner(logo2In, 4)
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    title.Position = UDim2.new(0, 0, 0, 70)
-    title.Size = UDim2.new(1, 0, 0, 20)
-    title.Text = "Entrer la clé"
+    title.Position = UDim2.new(0, 0, 0, 82)
+    title.Size = UDim2.new(1, 0, 0, 22)
+    title.Text = HUB_NAME .. " · Authentification"
     title.TextColor3 = C.text
     title.Font = Enum.Font.GothamBold
     title.TextSize = 15
-    title.ZIndex = 22
     title.Parent = box
+
+    local subTitle = Instance.new("TextLabel")
+    subTitle.BackgroundTransparency = 1
+    subTitle.Position = UDim2.new(0, 0, 0, 104)
+    subTitle.Size = UDim2.new(1, 0, 0, 14)
+    subTitle.Text = "Entre ta clé pour continuer"
+    subTitle.TextColor3 = C.dim
+    subTitle.Font = Enum.Font.Gotham
+    subTitle.TextSize = 11
+    subTitle.Parent = box
 
     local keyIn = Instance.new("Frame")
     keyIn.AnchorPoint = Vector2.new(0.5, 0)
-    keyIn.Position = UDim2.new(0.5, 0, 0, 100)
-    keyIn.Size = UDim2.fromOffset(260, 36)
-    keyIn.BackgroundColor3 = C.bg2
+    keyIn.Position = UDim2.new(0.5, 0, 0, 132)
+    keyIn.Size = UDim2.fromOffset(290, 38)
+    keyIn.BackgroundColor3 = C.panel
     keyIn.BorderSizePixel = 0
-    keyIn.ZIndex = 22
     keyIn.Parent = box
-    corner(keyIn, 6)
+    corner(keyIn, 8)
     local kiStroke = stroke(keyIn, C.border, 1, 0.4)
 
     local keyBox = Instance.new("TextBox")
     keyBox.BackgroundTransparency = 1
-    keyBox.Position = UDim2.new(0, 12, 0, 0)
-    keyBox.Size = UDim2.new(1, -24, 1, 0)
+    keyBox.Position = UDim2.new(0, 14, 0, 0)
+    keyBox.Size = UDim2.new(1, -28, 1, 0)
     keyBox.Text = ""
-    keyBox.PlaceholderText = "Clé..."
+    keyBox.PlaceholderText = "Entre ta clé ici..."
     keyBox.TextColor3 = C.text
     keyBox.PlaceholderColor3 = C.dim
     keyBox.Font = Enum.Font.Gotham
     keyBox.TextSize = 13
     keyBox.TextXAlignment = Enum.TextXAlignment.Left
     keyBox.ClearTextOnFocus = false
-    keyBox.ZIndex = 23
     keyBox.Parent = keyIn
 
     keyBox.Focused:Connect(function()
@@ -896,8 +901,8 @@ local function showKeyScreen()
 
     local btn = Instance.new("TextButton")
     btn.AnchorPoint = Vector2.new(0.5, 0)
-    btn.Position = UDim2.new(0.5, 0, 0, 146)
-    btn.Size = UDim2.fromOffset(260, 34)
+    btn.Position = UDim2.new(0.5, 0, 0, 180)
+    btn.Size = UDim2.fromOffset(290, 36)
     btn.BackgroundColor3 = C.accent
     btn.Text = "Valider"
     btn.TextColor3 = C.bg
@@ -905,30 +910,45 @@ local function showKeyScreen()
     btn.TextSize = 13
     btn.BorderSizePixel = 0
     btn.AutoButtonColor = false
-    btn.ZIndex = 22
     btn.Parent = box
-    corner(btn, 6)
+    corner(btn, 8)
 
     btn.MouseEnter:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.text }) end)
     btn.MouseLeave:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.accent }) end)
 
+    -- Intro de la fenêtre key
+    box.Size = UDim2.fromOffset(0, 0)
+    box.BackgroundTransparency = 1
+    tween(box, TI_SLOW, { Size = UDim2.fromOffset(360, 240), BackgroundTransparency = 0 })
+
+    local validating = false
     local function validate()
+        if validating then return end
+        validating = true
         if keyBox.Text == KEY then
             keySaved = true
-            tween(overlay, TI_MED, { BackgroundTransparency = 1 })
-            tween(box, TI_MED, { Size = UDim2.fromOffset(320, 0), BackgroundTransparency = 1 })
+            btn.Text = "Accès accordé"
+            tween(btn, TI_FAST, { BackgroundColor3 = C.green })
+            task.wait(0.4)
+            tween(box, TI_MED, { Size = UDim2.fromOffset(360, 0), BackgroundTransparency = 1 })
             task.wait(0.25)
-            overlay:Destroy()
+            box:Destroy()
+            if onSuccess then onSuccess() end
         else
             local orig = keyIn.Position
             for i = 1, 4 do
-                keyIn.Position = orig + UDim2.fromOffset((i % 2 == 0) and -6 or 6, 0)
+                keyIn.Position = orig + UDim2.fromOffset((i % 2 == 0) and -8 or 8, 0)
                 task.wait(0.04)
             end
             keyIn.Position = orig
             tween(kiStroke, TI_FAST, { Color = C.red, Transparency = 0 })
-            task.wait(1)
+            btn.Text = "Clé incorrecte"
+            tween(btn, TI_FAST, { BackgroundColor3 = C.red, TextColor3 = C.text })
+            task.wait(1.2)
+            btn.Text = "Valider"
+            tween(btn, TI_FAST, { BackgroundColor3 = C.accent, TextColor3 = C.bg })
             tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+            validating = false
         end
     end
 
@@ -936,19 +956,143 @@ local function showKeyScreen()
     keyBox.FocusLost:Connect(function(enter) if enter then validate() end end)
 end
 
--- ═══════════════ INIT ═══════════════
-if tabButtons["Tous"] then tabButtons["Tous"](true) end
-render()
+-- ═══════════════ SPLASH / LOADING ═══════════════
+local function showSplash(onDone)
+    local splash = Instance.new("Frame")
+    splash.Name = "Splash"
+    splash.AnchorPoint = Vector2.new(0.5, 0.5)
+    splash.Position = UDim2.fromScale(0.5, 0.5)
+    splash.Size = UDim2.fromOffset(280, 160)
+    splash.BackgroundColor3 = C.bg
+    splash.BorderSizePixel = 0
+    splash.Parent = gui
+    corner(splash, 12)
+    stroke(splash, C.border, 1, 0.2)
 
--- Intro animation
-main.Size = UDim2.fromOffset(0, 0)
-main.BackgroundTransparency = 1
-tween(blur, TI_MED, { Size = 8 })
-tween(main, TI_SLOW, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
+    -- Logo animé (cube qui pulse)
+    local logoBox = Instance.new("Frame")
+    logoBox.AnchorPoint = Vector2.new(0.5, 0)
+    logoBox.Position = UDim2.new(0.5, 0, 0, 28)
+    logoBox.Size = UDim2.fromOffset(44, 44)
+    logoBox.BackgroundColor3 = C.accent
+    logoBox.BorderSizePixel = 0
+    logoBox.Parent = splash
+    corner(logoBox, 10)
 
-if not keySaved then
-    task.wait(0.4)
-    showKeyScreen()
+    local logoIn = Instance.new("Frame")
+    logoIn.AnchorPoint = Vector2.new(0.5, 0.5)
+    logoIn.Position = UDim2.fromScale(0.5, 0.5)
+    logoIn.Size = UDim2.fromOffset(18, 18)
+    logoIn.BackgroundColor3 = C.bg
+    logoIn.BorderSizePixel = 0
+    logoIn.Parent = logoBox
+    corner(logoIn, 4)
+
+    -- Nom
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Position = UDim2.new(0, 0, 0, 82)
+    nameLbl.Size = UDim2.new(1, 0, 0, 20)
+    nameLbl.Text = HUB_NAME
+    nameLbl.TextColor3 = C.text
+    nameLbl.Font = Enum.Font.GothamBold
+    nameLbl.TextSize = 16
+    nameLbl.Parent = splash
+
+    -- Barre de progression
+    local barBg = Instance.new("Frame")
+    barBg.AnchorPoint = Vector2.new(0.5, 0)
+    barBg.Position = UDim2.new(0.5, 0, 0, 114)
+    barBg.Size = UDim2.fromOffset(200, 4)
+    barBg.BackgroundColor3 = C.panel
+    barBg.BorderSizePixel = 0
+    barBg.Parent = splash
+    corner(barBg, 2)
+
+    local barFill = Instance.new("Frame")
+    barFill.Position = UDim2.new(0, 0, 0, 0)
+    barFill.Size = UDim2.new(0, 0, 1, 0)
+    barFill.BackgroundColor3 = C.accent
+    barFill.BorderSizePixel = 0
+    barFill.Parent = barBg
+    corner(barFill, 2)
+
+    local statusLbl = Instance.new("TextLabel")
+    statusLbl.BackgroundTransparency = 1
+    statusLbl.Position = UDim2.new(0, 0, 0, 128)
+    statusLbl.Size = UDim2.new(1, 0, 0, 14)
+    statusLbl.Text = "Chargement..."
+    statusLbl.TextColor3 = C.dim
+    statusLbl.Font = Enum.Font.Gotham
+    statusLbl.TextSize = 10
+    statusLbl.Parent = splash
+
+    -- Intro
+    splash.Size = UDim2.fromOffset(0, 0)
+    splash.BackgroundTransparency = 1
+    tween(blur, TI_MED, { Size = 10 })
+    tween(splash, TI_SLOW, { Size = UDim2.fromOffset(280, 160), BackgroundTransparency = 0 })
+
+    -- Pulse du logo en boucle
+    task.spawn(function()
+        while splash.Parent do
+            tween(logoBox, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+                { Size = UDim2.fromOffset(50, 50), Position = UDim2.new(0.5, 0, 0, 25) }):Play()
+            task.wait(0.7)
+            if not splash.Parent then break end
+            tween(logoBox, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+                { Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0.5, 0, 0, 28) }):Play()
+            task.wait(0.7)
+        end
+    end)
+
+    -- Progression
+    local steps = {
+        { "Initialisation...",  0.15 },
+        { "Chargement des assets...", 0.45 },
+        { "Préparation UI...",   0.75 },
+        { "Prêt",                1.00 },
+    }
+    task.wait(0.5)
+    for _, step in ipairs(steps) do
+        statusLbl.Text = step[1]
+        tween(barFill, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+            { Size = UDim2.new(step[2], 0, 1, 0) })
+        task.wait(0.38)
+    end
+    task.wait(0.2)
+
+    -- Fade out
+    tween(splash, TI_MED, { Size = UDim2.fromOffset(280, 0), BackgroundTransparency = 1 })
+    task.wait(0.25)
+    splash:Destroy()
+    if onDone then onDone() end
 end
 
-print("[MonHub] v" .. VERSION .. " chargé — RightShift pour toggle")
+-- ═══════════════ APPARITION DU HUB ═══════════════
+local function revealHub()
+    if tabButtons["Tous"] then tabButtons["Tous"](true) end
+    main.Visible = true
+    main.Size = UDim2.fromOffset(0, 0)
+    main.BackgroundTransparency = 1
+    tween(main, TI_SLOW, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
+    task.wait(0.15)
+    render()
+end
+
+-- ═══════════════ INIT ═══════════════
+main.Visible = false
+
+task.spawn(function()
+    showSplash(function()
+        if not keySaved then
+            showKeyScreen(function()
+                revealHub()
+            end)
+        else
+            revealHub()
+        end
+    end)
+end)
+
+print("[" .. HUB_NAME .. "] v" .. VERSION .. " chargé — RightShift pour toggle")
