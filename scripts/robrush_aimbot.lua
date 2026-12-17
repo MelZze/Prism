@@ -1,5 +1,6 @@
 -- ═══════════════════════════════════════════
---  Prism · Rob Rush — Aimbot v3
+--  Prism · Rob Rush — Aimbot v4
+--  v4 : diagnostic de ciblage (raisons de rejet loggées pendant l'activation).
 --  v3 : chargement par étapes (print + courte pause) pour localiser le crash
 --  natif dans les logs Roblox, qui s'écrivent en temps réel.
 --  v2 : RenderStepped:Connect au lieu de BindToRenderStep (crash natif sur
@@ -16,7 +17,7 @@ local Workspace        = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
-local AIM_VERSION = 3
+local AIM_VERSION = 4
 
 -- Repères de chargement dans un fichier (flush immédiat, contrairement aux logs
 -- Roblox qui perdent les dernières lignes lors d'un crash natif).
@@ -180,24 +181,43 @@ local function isVisible(cam, part, targetChar)
     return Workspace:Raycast(origin, part.Position - origin, rayParams) == nil
 end
 
--- Renvoie la partie visée + distance écran au curseur, ou nil si la cible est invalide
+-- Renvoie la partie visée + distance écran au curseur, ou nil + raison du rejet
 local function evaluate(plr, cam, mousePos, fovLimit)
-    if plr == LocalPlayer or plr.Parent ~= Players then return nil end
-    if CFG.teamCheck and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team then return nil end
+    if plr == LocalPlayer or plr.Parent ~= Players then return nil, "self" end
+    if CFG.teamCheck and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team then return nil, "team" end
     local char = aliveCharacter(plr)
-    if not char then return nil end
+    if not char then return nil, "dead/no_char" end
     local part = aimPartOf(char)
-    if not part or not part:IsA("BasePart") then return nil end
+    if not part or not part:IsA("BasePart") then return nil, "no_part" end
 
     local camPos = cam.CFrame.Position
-    if CFG.maxDistance > 0 and (part.Position - camPos).Magnitude > CFG.maxDistance then return nil end
+    if CFG.maxDistance > 0 and (part.Position - camPos).Magnitude > CFG.maxDistance then return nil, "distance" end
 
     local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-    if not onScreen or sp.Z <= 0 then return nil end
+    if not onScreen or sp.Z <= 0 then return nil, "offscreen" end
     local screenDist = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
-    if screenDist > fovLimit then return nil end
-    if CFG.wallCheck and not isVisible(cam, part, char) then return nil end
+    if screenDist > fovLimit then return nil, "fov" end
+    if CFG.wallCheck and not isVisible(cam, part, char) then return nil, "wall" end
     return part, screenDist
+end
+
+-- ── Diagnostic : compte les rejets pendant l'activation, résumé toutes les 2 s ──
+local diag = { counts = {}, frames = 0, last = 0, bestFov = math.huge }
+local function diagReset()
+    diag.counts, diag.frames, diag.bestFov = {}, 0, math.huge
+end
+local function diagFlush(force)
+    if diag.frames == 0 then return end
+    if not force and os.clock() - diag.last < 2 then return end
+    diag.last = os.clock()
+    local parts = {}
+    for reason, n in pairs(diag.counts) do parts[#parts + 1] = reason .. "=" .. n end
+    table.sort(parts)
+    print(string.format("[Prism:Aim] diag %d frames sans cible · team locale=%s · joueurs=%d · rejets: %s · plus proche hors FOV=%s px",
+        diag.frames, LocalPlayer.Team and LocalPlayer.Team.Name or "aucune", #Players:GetPlayers(),
+        #parts > 0 and table.concat(parts, " ") or "aucun",
+        diag.bestFov < math.huge and tostring(math.floor(diag.bestFov)) or "-"))
+    diagReset()
 end
 
 local function pickTarget(cam, mousePos)
@@ -206,11 +226,28 @@ local function pickTarget(cam, mousePos)
         if part then return target, part end
     end
     local best, bestPart, bestDist = nil, nil, math.huge
+    local rejects = {}
     for _, plr in ipairs(Players:GetPlayers()) do
         local part, d = evaluate(plr, cam, mousePos, CFG.fov)
         if part and d < bestDist then
             best, bestPart, bestDist = plr, part, d
+        elseif not part and d ~= "self" then
+            rejects[d] = (rejects[d] or 0) + 1
+            if d == "fov" then
+                -- distance écran du plus proche rejeté pour FOV (aide à régler le cercle)
+                local ch = plr.Character
+                local pp = ch and aimPartOf(ch)
+                if pp then
+                    local sp = cam:WorldToViewportPoint(pp.Position)
+                    local sd = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
+                    if sd < diag.bestFov then diag.bestFov = sd end
+                end
+            end
         end
+    end
+    if not best then
+        diag.frames = diag.frames + 1
+        for r, n in pairs(rejects) do diag.counts[r] = (diag.counts[r] or 0) + n end
     end
     return best, bestPart
 end
@@ -259,14 +296,26 @@ local function step(dt)
         fovStroke.Color = c3((target and isActive()) and CFG.colLocked or CFG.colFov)
     end
 
-    if not cam or not isActive() or not aliveCharacter(LocalPlayer) then
+    if not cam or not isActive() then
         target = nil
+        diagFlush(true)
+        return
+    end
+    if not aliveCharacter(LocalPlayer) then
+        target = nil
+        diag.counts.local_dead = (diag.counts.local_dead or 0) + 1
+        diag.frames = diag.frames + 1
+        diagFlush(false)
         return
     end
 
     local plr, part = pickTarget(cam, mousePos)
+    if plr ~= target and plr then
+        print("[Prism:Aim] cible : " .. plr.Name .. " (" .. part.Name .. ")")
+    end
     target = plr
     if part then aimAt(cam, part, mousePos, dt) end
+    diagFlush(false)
 end
 
 -- La caméra classique Roblox recalcule sa direction à partir du LookVector courant :
@@ -303,6 +352,7 @@ connections[#connections + 1] = UserInputService.InputBegan:Connect(function(inp
     else
         held = true
     end
+    print("[Prism:Aim] activation reçue (" .. name .. ", gameProcessed=" .. tostring(gp) .. ", armé=" .. tostring(CFG.enabled) .. ")")
 end)
 
 connections[#connections + 1] = UserInputService.InputEnded:Connect(function(input)
