@@ -1,451 +1,754 @@
 -- ═══════════════════════════════════════════
---  Mon Hub Voxel - Black Edition
---  Interface + Key System + Onglets par jeu + Recherche
---  (Xeno, Solara, etc.)
+--  Mon Hub - Voxel Black (Voksy style)
+--  Refonte fluide : sidebar, animations, blur
 -- ═══════════════════════════════════════════
 
-local Players = game:GetService("Players")
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local coreGui = game:GetService("CoreGui")
-local HttpService = game:GetService("HttpService")
-local UserInputService = game:GetService("UserInputService")
+local Players            = game:GetService("Players")
+local UserInputService   = game:GetService("UserInputService")
+local TweenService       = game:GetService("TweenService")
+local RunService         = game:GetService("RunService")
+local HttpService        = game:GetService("HttpService")
+local Lighting           = game:GetService("Lighting")
+
+local player             = Players.LocalPlayer
+local playerGui          = player:WaitForChild("PlayerGui")
+local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
-local HUB_NAME = "Mon Hub"
-local VERSION = "1.0"
-local KEY = "1234" -- la key que les gens doivent taper (a changer)
-local DISCORD = "https://discord.gg/tonserveur"
+local HUB_NAME  = "Mon Hub"
+local VERSION   = "2.0"
+local KEY       = "MONKEY123"
+local DISCORD   = "https://discord.gg/tonserveur"
 
--- ═══════════════ COULEURS (Voxel Black) ═══════════════
+-- ═══════════════ PALETTE ═══════════════
 local C = {
-    bg      = Color3.fromRGB(12, 12, 14),   -- fond principal
-    panel   = Color3.fromRGB(20, 20, 24),   -- panneaux
-    card    = Color3.fromRGB(26, 26, 32),   -- cartes
-    border  = Color3.fromRGB(45, 45, 55),   -- bordures
-    accent  = Color3.fromRGB(230, 230, 240),-- blanc cassé (actif)
-    text    = Color3.fromRGB(240, 240, 245),
-    dim     = Color3.fromRGB(125, 125, 140),
-    green   = Color3.fromRGB(80, 200, 120),
+    bg       = Color3.fromRGB(10, 10, 12),
+    bg2      = Color3.fromRGB(14, 14, 18),
+    panel    = Color3.fromRGB(18, 18, 22),
+    panel2   = Color3.fromRGB(22, 22, 28),
+    card     = Color3.fromRGB(26, 26, 32),
+    cardHov  = Color3.fromRGB(34, 34, 42),
+    border   = Color3.fromRGB(40, 40, 50),
+    borderLt = Color3.fromRGB(55, 55, 68),
+    accent   = Color3.fromRGB(235, 235, 245),
+    accent2  = Color3.fromRGB(170, 170, 185),
+    text     = Color3.fromRGB(240, 240, 245),
+    dim      = Color3.fromRGB(120, 120, 135),
+    dim2     = Color3.fromRGB(80, 80, 95),
+    green    = Color3.fromRGB(90, 210, 130),
+    red      = Color3.fromRGB(220, 90, 100),
 }
 
--- ═══════════════ LISTE DES JEUX + SCRIPTS ═══════════════
+local TI_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TI_SLOW = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+-- ═══════════════ GAMES + SCRIPTS ═══════════════
 local GAMES = {
-    {name = "Tous", scripts = {}},
-    {name = "Blox Fruits", scripts = {
-        {name = "Auto Farm", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua"},
-        {name = "ESP Players", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua"},
+    { name = "Tous",        icon = "*", scripts = {} },
+    { name = "Blox Fruits", icon = "B", scripts = {
+        { name = "Auto Farm",   desc = "Farm auto de mobs",    url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua" },
+        { name = "ESP Players", desc = "Voir les joueurs",     url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua" },
     }},
-    {name = "MM2", scripts = {
-        {name = "Auto Win", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua"},
+    { name = "MM2",         icon = "M", scripts = {
+        { name = "Auto Win",    desc = "Gagner automatiquement", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua" },
     }},
 }
 
--- ═══════════════ NETTOYAGE ANCIENNES INSTANCES ═══════════════
-local old1 = playerGui:FindFirstChild("MonHub")
-if old1 then old1:Destroy() end
-local old2 = coreGui:FindFirstChild("MonHub")
-if old2 then old2:Destroy() end
+-- ═══════════════ NETTOYAGE ═══════════════
+for _, parent in ipairs({ playerGui, coreGui }) do
+    local old = parent:FindFirstChild("MonHub")
+    if old then old:Destroy() end
+end
 
--- ═══════════════ GUI PRINCIPALE ═══════════════
+-- ═══════════════ HELPERS ═══════════════
+local function tween(obj, info, props)
+    local t = TweenService:Create(obj, info, props)
+    t:Play()
+    return t
+end
+
+local function corner(parent, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 8)
+    c.Parent = parent
+    return c
+end
+
+local function stroke(parent, color, thick, trans)
+    local s = Instance.new("UIStroke")
+    s.Color = color or C.border
+    s.Thickness = thick or 1
+    s.Transparency = trans or 0
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = parent
+    return s
+end
+
+local function padding(parent, px)
+    local p = Instance.new("UIPadding")
+    p.PaddingTop    = UDim.new(0, px)
+    p.PaddingBottom = UDim.new(0, px)
+    p.PaddingLeft   = UDim.new(0, px)
+    p.PaddingRight  = UDim.new(0, px)
+    p.Parent = parent
+    return p
+end
+
+-- ═══════════════ GUI ROOT ═══════════════
 local gui = Instance.new("ScreenGui")
 gui.Name = "MonHub"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 local ok = pcall(function() gui.Parent = playerGui end)
-if not ok or not gui.Parent then
-    gui.Parent = coreGui
-end
+if not ok or not gui.Parent then gui.Parent = coreGui end
 
--- Fond + drag
-local drag = Instance.new("Frame")
-drag.Size = UDim2.new(0, 560, 0, 420)
-drag.Position = UDim2.new(0.5, -280, 0.5, -210)
-drag.Active = true
-drag.Draggable = true
-drag.BackgroundColor3 = C.bg
-drag.BorderSizePixel = 0
-drag.Parent = gui
+-- ═══════════════ BLUR FOND ═══════════════
+local blur = Instance.new("BlurEffect")
+blur.Size = 0
+blur.Parent = Lighting
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 6)
-corner.Parent = drag
+-- ═══════════════ FENÊTRE PRINCIPALE ═══════════════
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.Position = UDim2.new(0.5, 0, 0.5, 0)
+main.Size = UDim2.fromOffset(640, 440)
+main.BackgroundColor3 = C.bg
+main.BorderSizePixel = 0
+main.Parent = gui
+corner(main, 12)
+stroke(main, C.border, 1, 0.2)
 
-local stroke = Instance.new("UIStroke")
-stroke.Color = C.border
-stroke.Thickness = 1
-stroke.Transparency = 0.3
-stroke.Parent = drag
+local mainShadow = Instance.new("ImageLabel")
+mainShadow.Name = "Shadow"
+mainShadow.AnchorPoint = Vector2.new(0.5, 0.5)
+mainShadow.Position = UDim2.new(0.5, 0, 0.5, 2)
+mainShadow.Size = UDim2.new(1, 40, 1, 40)
+mainShadow.BackgroundTransparency = 1
+mainShadow.Image = "rbxassetid://1316045217"
+mainShadow.ImageColor3 = Color3.new(0, 0, 0)
+mainShadow.ImageTransparency = 0.5
+mainShadow.ScaleType = Enum.ScaleType.Slice
+mainShadow.SliceCenter = Rect.new(10, 10, 118, 118)
+mainShadow.ZIndex = 0
+mainShadow.Parent = main
 
--- ═══════════════ BARRE DU HAUT ═══════════════
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 48)
-topBar.BackgroundColor3 = C.panel
-topBar.BorderSizePixel = 0
-topBar.Parent = drag
+-- ═══════════════ DRAG CUSTOM ═══════════════
+local dragging, dragStart, startPos
+local dragZone = Instance.new("Frame")
+dragZone.Name = "DragZone"
+dragZone.Size = UDim2.new(1, 0, 0, 52)
+dragZone.BackgroundTransparency = 1
+dragZone.ZIndex = 5
+dragZone.Parent = main
 
-local line = Instance.new("Frame") -- ligne de séparation sous la barre
-line.Position = UDim2.new(0, 0, 0, 47)
-line.Size = UDim2.new(1, 0, 0, 1)
-line.BackgroundColor3 = C.border
-line.BorderSizePixel = 0
-line.Parent = topBar
-
--- Logo Voxel (pixel art dessiné en canvas)
-local logoCanvas = Instance.new("ImageLabel")
-logoCanvas.Size = UDim2.new(0, 28, 0, 28)
-logoCanvas.Position = UDim2.new(0, 14, 0.5, -14)
-logoCanvas.BackgroundTransparency = 1
-logoCanvas.Image = "rbxassetid://0" -- remplacé par le canvas en dessous
-logoCanvas.Parent = topBar
-
--- On dessine le logo pixel art (grille 7x7)
-local function drawVoxelLogo()
-    local pattern = {
-        {0,1,1,1,1,0,0},
-        {0,1,2,2,2,1,0},
-        {0,1,2,3,2,1,0},
-        {0,1,2,2,2,1,0},
-        {0,1,1,1,1,0,0},
-        {0,0,0,0,0,0,0},
-        {0,0,0,0,0,0,0},
-    }
-    local cell = 4
-    for y = 1, 7 do
-        for x = 1, 7 do
-            local v = pattern[y][x]
-            if v > 0 then
-                local px = Instance.new("Frame")
-                px.Size = UDim2.new(0, cell, 0, cell)
-                px.Position = UDim2.new(0, (x-1)*cell, 0, (y-1)*cell)
-                px.BackgroundColor3 = C.accent
-                px.BorderSizePixel = 0
-                if v == 2 then px.BackgroundColor3 = C.dim end
-                if v == 3 then px.BackgroundColor3 = C.bg end
-                px.Parent = logoCanvas
-            end
-        end
+dragZone.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
     end
-end
-drawVoxelLogo()
+end)
+dragZone.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y
+        )
+    end
+end)
 
--- Titre + version
-local titleLbl = Instance.new("TextLabel")
-titleLbl.BackgroundTransparency = 1
-titleLbl.Position = UDim2.new(0, 52, 0, 6)
-titleLbl.Size = UDim2.new(0, 200, 0, 18)
-titleLbl.Text = HUB_NAME
-titleLbl.TextColor3 = C.text
-titleLbl.Font = Enum.Font.GothamBold
-titleLbl.TextSize = 17
-titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-titleLbl.Parent = topBar
+-- ═══════════════ SIDEBAR (gauche) ═══════════════
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Position = UDim2.new(0, 0, 0, 0)
+sidebar.Size = UDim2.new(0, 170, 1, 0)
+sidebar.BackgroundColor3 = C.bg2
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+corner(sidebar, 12)
 
-local verLbl = Instance.new("TextLabel")
-verLbl.BackgroundTransparency = 1
-verLbl.Position = UDim2.new(0, 52, 0, 24)
-verLbl.Size = UDim2.new(0, 200, 0, 14)
-verLbl.Text = "v" .. VERSION .. " - Voxel Black"
-verLbl.TextColor3 = C.dim
-verLbl.Font = Enum.Font.Gotham
-verLbl.TextSize = 12
-verLbl.TextXAlignment = Enum.TextXAlignment.Left
-verLbl.Parent = topBar
+local sbMask = Instance.new("Frame")
+sbMask.Size = UDim2.new(0, 14, 1, 0)
+sbMask.Position = UDim2.new(1, -14, 0, 0)
+sbMask.BackgroundColor3 = C.bg2
+sbMask.BorderSizePixel = 0
+sbMask.Parent = sidebar
 
--- Bouton Discord (pixel art)
+local sbBorder = Instance.new("Frame")
+sbBorder.Size = UDim2.new(0, 1, 1, -24)
+sbBorder.Position = UDim2.new(1, 0, 0, 12)
+sbBorder.BackgroundColor3 = C.border
+sbBorder.BorderSizePixel = 0
+sbBorder.BackgroundTransparency = 0.5
+sbBorder.Parent = sidebar
+
+-- Header sidebar (logo + nom)
+local sbHeader = Instance.new("Frame")
+sbHeader.Position = UDim2.new(0, 0, 0, 0)
+sbHeader.Size = UDim2.new(1, 0, 0, 72)
+sbHeader.BackgroundTransparency = 1
+sbHeader.Parent = sidebar
+
+local logo = Instance.new("Frame")
+logo.Position = UDim2.new(0, 18, 0.5, -16)
+logo.Size = UDim2.fromOffset(32, 32)
+logo.BackgroundColor3 = C.accent
+logo.BorderSizePixel = 0
+logo.Parent = sbHeader
+corner(logo, 8)
+
+local logoInner = Instance.new("Frame")
+logoInner.AnchorPoint = Vector2.new(0.5, 0.5)
+logoInner.Position = UDim2.fromScale(0.5, 0.5)
+logoInner.Size = UDim2.fromOffset(12, 12)
+logoInner.BackgroundColor3 = C.bg
+logoInner.BorderSizePixel = 0
+logoInner.Parent = logo
+corner(logoInner, 3)
+
+local sbTitle = Instance.new("TextLabel")
+sbTitle.BackgroundTransparency = 1
+sbTitle.Position = UDim2.new(0, 60, 0, 16)
+sbTitle.Size = UDim2.new(1, -70, 0, 18)
+sbTitle.Text = HUB_NAME
+sbTitle.TextColor3 = C.text
+sbTitle.Font = Enum.Font.GothamBold
+sbTitle.TextSize = 15
+sbTitle.TextXAlignment = Enum.TextXAlignment.Left
+sbTitle.Parent = sbHeader
+
+local sbVer = Instance.new("TextLabel")
+sbVer.BackgroundTransparency = 1
+sbVer.Position = UDim2.new(0, 60, 0, 36)
+sbVer.Size = UDim2.new(1, -70, 0, 14)
+sbVer.Text = "v" .. VERSION .. " · Voxel"
+sbVer.TextColor3 = C.dim
+sbVer.Font = Enum.Font.Gotham
+sbVer.TextSize = 11
+sbVer.TextXAlignment = Enum.TextXAlignment.Left
+sbVer.Parent = sbHeader
+
+local sbSep = Instance.new("Frame")
+sbSep.Position = UDim2.new(0, 14, 0, 72)
+sbSep.Size = UDim2.new(1, -28, 0, 1)
+sbSep.BackgroundColor3 = C.border
+sbSep.BorderSizePixel = 0
+sbSep.BackgroundTransparency = 0.4
+sbSep.Parent = sidebar
+
+-- Liste onglets
+local sbList = Instance.new("ScrollingFrame")
+sbList.Position = UDim2.new(0, 10, 0, 86)
+sbList.Size = UDim2.new(1, -20, 1, -150)
+sbList.BackgroundTransparency = 1
+sbList.BorderSizePixel = 0
+sbList.ScrollBarThickness = 2
+sbList.ScrollBarImageColor3 = C.border
+sbList.CanvasSize = UDim2.new()
+sbList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+sbList.Parent = sidebar
+
+local sbLayout = Instance.new("UIListLayout")
+sbLayout.Padding = UDim.new(0, 4)
+sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sbLayout.Parent = sbList
+
+-- Footer sidebar (Discord)
+local sbFooter = Instance.new("Frame")
+sbFooter.AnchorPoint = Vector2.new(0, 1)
+sbFooter.Position = UDim2.new(0, 10, 1, -10)
+sbFooter.Size = UDim2.new(1, -20, 0, 44)
+sbFooter.BackgroundColor3 = C.panel
+sbFooter.BorderSizePixel = 0
+sbFooter.Parent = sidebar
+corner(sbFooter, 8)
+stroke(sbFooter, C.border, 1, 0.4)
+
 local discordBtn = Instance.new("TextButton")
-discordBtn.AnchorPoint = Vector2.new(1, 0.5)
-discordBtn.Position = UDim2.new(1, -52, 0.5, 0)
-discordBtn.Size = UDim2.new(0, 34, 0, 34)
-discordBtn.BackgroundColor3 = C.card
-discordBtn.Text = "DC"
-discordBtn.TextColor3 = C.dim
-discordBtn.Font = Enum.Font.GothamBold
-discordBtn.TextSize = 12
-discordBtn.BorderSizePixel = 0
-discordBtn.Parent = topBar
+discordBtn.BackgroundTransparency = 1
+discordBtn.Size = UDim2.new(1, 0, 1, 0)
+discordBtn.Text = ""
+discordBtn.Parent = sbFooter
 
-local dcCorner = Instance.new("UICorner")
-dcCorner.CornerRadius = UDim.new(0, 6)
-dcCorner.Parent = discordBtn
+local dcIcon = Instance.new("TextLabel")
+dcIcon.BackgroundTransparency = 1
+dcIcon.Position = UDim2.new(0, 12, 0, 0)
+dcIcon.Size = UDim2.new(0, 20, 1, 0)
+dcIcon.Text = "DC"
+dcIcon.TextColor3 = C.accent
+dcIcon.Font = Enum.Font.GothamBold
+dcIcon.TextSize = 11
+dcIcon.Parent = discordBtn
 
--- Bouton fermer (X pixel)
+local dcLbl = Instance.new("TextLabel")
+dcLbl.BackgroundTransparency = 1
+dcLbl.Position = UDim2.new(0, 40, 0, 4)
+dcLbl.Size = UDim2.new(1, -50, 0, 16)
+dcLbl.Text = "Discord"
+dcLbl.TextColor3 = C.text
+dcLbl.Font = Enum.Font.GothamBold
+dcLbl.TextSize = 12
+dcLbl.TextXAlignment = Enum.TextXAlignment.Left
+dcLbl.Parent = discordBtn
+
+local dcSub = Instance.new("TextLabel")
+dcSub.BackgroundTransparency = 1
+dcSub.Position = UDim2.new(0, 40, 0, 22)
+dcSub.Size = UDim2.new(1, -50, 0, 14)
+dcSub.Text = "Copier le lien"
+dcSub.TextColor3 = C.dim
+dcSub.Font = Enum.Font.Gotham
+dcSub.TextSize = 10
+dcSub.TextXAlignment = Enum.TextXAlignment.Left
+dcSub.Parent = discordBtn
+
+discordBtn.MouseEnter:Connect(function()
+    tween(sbFooter, TI_FAST, { BackgroundColor3 = C.cardHov })
+end)
+discordBtn.MouseLeave:Connect(function()
+    tween(sbFooter, TI_FAST, { BackgroundColor3 = C.panel })
+end)
+discordBtn.MouseButton1Click:Connect(function()
+    pcall(function() setclipboard(DISCORD) end)
+    dcSub.Text = "Copié !"
+    task.delay(1.5, function()
+        if dcSub and dcSub.Parent then dcSub.Text = "Copier le lien" end
+    end)
+end)
+
+-- ═══════════════ ZONE DROITE (content) ═══════════════
+local right = Instance.new("Frame")
+right.Name = "Right"
+right.Position = UDim2.new(0, 170, 0, 0)
+right.Size = UDim2.new(1, -170, 1, 0)
+right.BackgroundTransparency = 1
+right.Parent = main
+
+-- Top bar (titre page + fermer)
+local topBar = Instance.new("Frame")
+topBar.Position = UDim2.new(0, 0, 0, 0)
+topBar.Size = UDim2.new(1, 0, 0, 56)
+topBar.BackgroundTransparency = 1
+topBar.Parent = right
+
+local pageTitle = Instance.new("TextLabel")
+pageTitle.BackgroundTransparency = 1
+pageTitle.Position = UDim2.new(0, 20, 0, 14)
+pageTitle.Size = UDim2.new(1, -120, 0, 20)
+pageTitle.Text = "Tous"
+pageTitle.TextColor3 = C.text
+pageTitle.Font = Enum.Font.GothamBold
+pageTitle.TextSize = 18
+pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+pageTitle.Parent = topBar
+
+local pageSub = Instance.new("TextLabel")
+pageSub.BackgroundTransparency = 1
+pageSub.Position = UDim2.new(0, 20, 0, 34)
+pageSub.Size = UDim2.new(1, -120, 0, 14)
+pageSub.Text = "0 scripts"
+pageSub.TextColor3 = C.dim
+pageSub.Font = Enum.Font.Gotham
+pageSub.TextSize = 11
+pageSub.TextXAlignment = Enum.TextXAlignment.Left
+pageSub.Parent = topBar
+
+-- Bouton minimiser
+local minBtn = Instance.new("TextButton")
+minBtn.AnchorPoint = Vector2.new(1, 0.5)
+minBtn.Position = UDim2.new(1, -54, 0.5, 0)
+minBtn.Size = UDim2.fromOffset(28, 28)
+minBtn.BackgroundColor3 = C.panel
+minBtn.Text = "–"
+minBtn.TextColor3 = C.dim
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 16
+minBtn.BorderSizePixel = 0
+minBtn.AutoButtonColor = false
+minBtn.Parent = topBar
+corner(minBtn, 6)
+
+-- Bouton fermer
 local closeBtn = Instance.new("TextButton")
 closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -14, 0.5, 0)
-closeBtn.Size = UDim2.new(0, 30, 0, 30)
-closeBtn.BackgroundColor3 = C.card
+closeBtn.Position = UDim2.new(1, -20, 0.5, 0)
+closeBtn.Size = UDim2.fromOffset(28, 28)
+closeBtn.BackgroundColor3 = C.panel
 closeBtn.Text = "X"
 closeBtn.TextColor3 = C.dim
 closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 15
+closeBtn.TextSize = 12
 closeBtn.BorderSizePixel = 0
+closeBtn.AutoButtonColor = false
 closeBtn.Parent = topBar
+corner(closeBtn, 6)
 
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 6)
-closeCorner.Parent = closeBtn
+for _, btn in ipairs({ minBtn, closeBtn }) do
+    local hoverCol = btn == closeBtn and C.red or C.cardHov
+    btn.MouseEnter:Connect(function()
+        tween(btn, TI_FAST, { BackgroundColor3 = hoverCol })
+        tween(btn, TI_FAST, { TextColor3 = C.text })
+    end)
+    btn.MouseLeave:Connect(function()
+        tween(btn, TI_FAST, { BackgroundColor3 = C.panel })
+        tween(btn, TI_FAST, { TextColor3 = C.dim })
+    end)
+end
 
 -- ═══════════════ BARRE DE RECHERCHE ═══════════════
 local searchBar = Instance.new("Frame")
-searchBar.Position = UDim2.new(0, 10, 0, 58)
-searchBar.Size = UDim2.new(1, -20, 0, 34)
+searchBar.Position = UDim2.new(0, 20, 0, 60)
+searchBar.Size = UDim2.new(1, -40, 0, 38)
 searchBar.BackgroundColor3 = C.panel
 searchBar.BorderSizePixel = 0
-searchBar.Parent = drag
-
-local searchCorner = Instance.new("UICorner")
-searchCorner.CornerRadius = UDim.new(0, 6)
-searchCorner.Parent = searchBar
-
-local searchStroke = Instance.new("UIStroke")
-searchStroke.Color = C.border
-searchStroke.Thickness = 1
-searchStroke.Transparency = 0.4
-searchStroke.Parent = searchBar
+searchBar.Parent = right
+corner(searchBar, 8)
+local searchStroke = stroke(searchBar, C.border, 1, 0.4)
 
 local searchIcon = Instance.new("TextLabel")
 searchIcon.BackgroundTransparency = 1
-searchIcon.Position = UDim2.new(0, 12, 0, 0)
+searchIcon.Position = UDim2.new(0, 14, 0, 0)
 searchIcon.Size = UDim2.new(0, 20, 1, 0)
-searchIcon.Text = "?"
+searchIcon.Text = "Q"
 searchIcon.TextColor3 = C.dim
 searchIcon.Font = Enum.Font.GothamBold
-searchIcon.TextSize = 16
+searchIcon.TextSize = 13
 searchIcon.Parent = searchBar
 
 local searchBox = Instance.new("TextBox")
 searchBox.BackgroundTransparency = 1
-searchBox.Position = UDim2.new(0, 36, 0, 0)
-searchBox.Size = UDim2.new(1, -48, 1, 0)
+searchBox.Position = UDim2.new(0, 40, 0, 0)
+searchBox.Size = UDim2.new(1, -52, 1, 0)
 searchBox.Text = ""
 searchBox.PlaceholderText = "Rechercher un script..."
 searchBox.TextColor3 = C.text
 searchBox.PlaceholderColor3 = C.dim
 searchBox.Font = Enum.Font.Gotham
-searchBox.TextSize = 14
+searchBox.TextSize = 13
 searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.ClearTextOnFocus = false
 searchBox.Parent = searchBar
 
--- ═══════════════ ONGLETS PAR JEU ═══════════════
-local tabsBar = Instance.new("Frame")
-tabsBar.Position = UDim2.new(0, 10, 0, 100)
-tabsBar.Size = UDim2.new(1, -20, 0, 34)
-tabsBar.BackgroundTransparency = 1
-tabsBar.Parent = drag
+searchBox.Focused:Connect(function()
+    tween(searchStroke, TI_FAST, { Color = C.borderLt, Transparency = 0 })
+end)
+searchBox.FocusLost:Connect(function()
+    tween(searchStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+end)
 
-local tabsLayout = Instance.new("UIListLayout")
-tabsLayout.FillDirection = Enum.FillDirection.Horizontal
-tabsLayout.SortPadding = UDim.new(0, 6)
-tabsLayout.Parent = tabsBar
-
--- ═══════════════ CONTENU (liste des scripts) ═══════════════
+-- ═══════════════ CONTENU (cards) ═══════════════
 local content = Instance.new("ScrollingFrame")
-content.Position = UDim2.new(0, 10, 0, 142)
-content.Size = UDim2.new(1, -20, 1, -152)
+content.Position = UDim2.new(0, 20, 0, 110)
+content.Size = UDim2.new(1, -40, 1, -125)
 content.BackgroundTransparency = 1
 content.BorderSizePixel = 0
-content.ScrollBarThickness = 4
-content.CanvasSize = UDim2.new(0, 0, 0, 0)
-content.Parent = drag
+content.ScrollBarThickness = 3
+content.ScrollBarImageColor3 = C.border
+content.CanvasSize = UDim2.new()
+content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+content.ScrollingDirection = Enum.ScrollingDirection.Y
+content.Parent = right
 
 local contentLayout = Instance.new("UIListLayout")
 contentLayout.Padding = UDim.new(0, 8)
+contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
 contentLayout.Parent = content
 
--- ═══════════════ BOUTON ROUIVRIR (si fermé) ═══════════════
+local contentPad = Instance.new("UIPadding")
+contentPad.PaddingBottom = UDim.new(0, 10)
+contentPad.PaddingRight = UDim.new(0, 4)
+contentPad.Parent = content
+
+-- ═══════════════ BOUTON ROUVRIR ═══════════════
 local reopen = Instance.new("TextButton")
-reopen.Position = UDim2.new(0, 10, 0, 10)
-reopen.Size = UDim2.new(0, 42, 0, 42)
-reopen.BackgroundColor3 = C.card
-reopen.Text = "HUB"
-reopen.TextColor3 = C.accent
-reopen.Font = Enum.Font.GothamBold
-reopen.TextSize = 12
+reopen.AnchorPoint = Vector2.new(0, 0)
+reopen.Position = UDim2.new(0, 16, 0, 16)
+reopen.Size = UDim2.fromOffset(44, 44)
+reopen.BackgroundColor3 = C.panel
+reopen.Text = ""
 reopen.Visible = false
 reopen.BorderSizePixel = 0
+reopen.AutoButtonColor = false
 reopen.Parent = gui
+corner(reopen, 10)
+stroke(reopen, C.border, 1, 0.3)
 
-local reopenCorner = Instance.new("UICorner")
-reopenCorner.CornerRadius = UDim.new(0, 8)
-reopenCorner.Parent = reopen
+local reIcon = Instance.new("Frame")
+reIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+reIcon.Position = UDim2.fromScale(0.5, 0.5)
+reIcon.Size = UDim2.fromOffset(14, 14)
+reIcon.BackgroundColor3 = C.accent
+reIcon.BorderSizePixel = 0
+reIcon.Parent = reopen
+corner(reIcon, 3)
 
--- ═══════════════ ÉTAT + LOGIQUE ═══════════════
+reopen.MouseEnter:Connect(function()
+    tween(reopen, TI_FAST, { BackgroundColor3 = C.cardHov })
+end)
+reopen.MouseLeave:Connect(function()
+    tween(reopen, TI_FAST, { BackgroundColor3 = C.panel })
+end)
+
+-- ═══════════════ ÉTAT ═══════════════
 local currentGame = "Tous"
 local searchQuery = ""
-local keySaved = false
+local keySaved    = false
+local tabButtons  = {}
 
--- Sauvegarde de la key (si l'executor supporte setsetting)
-local function checkKey()
-    local ok, saved = pcall(function()
-        return game:GetService("RobloxReplicatedStorage"):FindFirstChild("saved_key")
-    end)
-    -- simple : on garde en mémoire locale pour la session
-    if keySaved then return true end
-    return false
-end
-
-local function saveKey()
-    keySaved = true
-    pcall(function()
-        local rs = game:GetService("RobloxReplicatedStorage")
-        local existing = rs:FindFirstChild("saved_key")
-        if existing then existing:Destroy() end
-        local remote = Instance.new("Folder")
-        remote.Name = "saved_key"
-        remote.Parent = rs
-    end)
-end
-
--- ═══════════════ CRÉER UN CARD DE SCRIPT ═══════════════
-local function addScriptCard(name, url)
+-- ═══════════════ CARD SCRIPT ═══════════════
+local function addScriptCard(name, desc, gameName, url)
     local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -6, 0, 52)
+    card.Size = UDim2.new(1, -4, 0, 62)
     card.BackgroundColor3 = C.card
     card.BorderSizePixel = 0
+    card.ClipsDescendants = true
     card.Parent = content
+    corner(card, 8)
+    local cStroke = stroke(card, C.border, 1, 0.5)
 
-    local cCorner = Instance.new("UICorner")
-    cCorner.CornerRadius = UDim.new(0, 6)
-    cCorner.Parent = card
+    -- Icone à gauche
+    local iconBox = Instance.new("Frame")
+    iconBox.Position = UDim2.new(0, 12, 0.5, -18)
+    iconBox.Size = UDim2.fromOffset(36, 36)
+    iconBox.BackgroundColor3 = C.panel2
+    iconBox.BorderSizePixel = 0
+    iconBox.Parent = card
+    corner(iconBox, 6)
 
-    local cStroke = Instance.new("UIStroke")
-    cStroke.Color = C.border
-    cStroke.Thickness = 1
-    cStroke.Transparency = 0.5
-    cStroke.Parent = card
+    local iconDot = Instance.new("Frame")
+    iconDot.AnchorPoint = Vector2.new(0.5, 0.5)
+    iconDot.Position = UDim2.fromScale(0.5, 0.5)
+    iconDot.Size = UDim2.fromOffset(10, 10)
+    iconDot.BackgroundColor3 = C.accent
+    iconDot.BorderSizePixel = 0
+    iconDot.Parent = iconBox
+    corner(iconDot, 2)
 
-    -- Nom du script
+    -- Nom
     local nameLbl = Instance.new("TextLabel")
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.new(0, 14, 0, 8)
-    nameLbl.Size = UDim2.new(1, -110, 0, 20)
+    nameLbl.Position = UDim2.new(0, 60, 0, 10)
+    nameLbl.Size = UDim2.new(1, -170, 0, 18)
     nameLbl.Text = name
     nameLbl.TextColor3 = C.text
     nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 15
+    nameLbl.TextSize = 14
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
     nameLbl.Parent = card
 
-    -- Sous-titre (game)
+    -- Sous-titre
     local subLbl = Instance.new("TextLabel")
     subLbl.BackgroundTransparency = 1
-    subLbl.Position = UDim2.new(0, 14, 0, 30)
-    subLbl.Size = UDim2.new(1, -110, 0, 14)
-    subLbl.Text = currentGame == "Tous" and "Script" or currentGame
+    subLbl.Position = UDim2.new(0, 60, 0, 30)
+    subLbl.Size = UDim2.new(1, -170, 0, 16)
+    subLbl.Text = (desc or "Script") .. "  ·  " .. gameName
     subLbl.TextColor3 = C.dim
     subLbl.Font = Enum.Font.Gotham
-    subLbl.TextSize = 12
+    subLbl.TextSize = 11
     subLbl.TextXAlignment = Enum.TextXAlignment.Left
+    subLbl.TextTruncate = Enum.TextTruncate.AtEnd
     subLbl.Parent = card
 
-    -- Bouton Exécuter (vert pixel)
+    -- Bouton exécuter
     local runBtn = Instance.new("TextButton")
     runBtn.AnchorPoint = Vector2.new(1, 0.5)
-    runBtn.Position = UDim2.new(1, -8, 0.5, 0)
-    runBtn.Size = UDim2.new(0, 90, 0, 34)
-    runBtn.BackgroundColor3 = C.green
+    runBtn.Position = UDim2.new(1, -12, 0.5, 0)
+    runBtn.Size = UDim2.fromOffset(92, 34)
+    runBtn.BackgroundColor3 = C.accent
     runBtn.Text = "Exécuter"
-    runBtn.TextColor3 = Color3.fromRGB(10, 10, 12)
+    runBtn.TextColor3 = C.bg
     runBtn.Font = Enum.Font.GothamBold
-    runBtn.TextSize = 13
+    runBtn.TextSize = 12
     runBtn.BorderSizePixel = 0
+    runBtn.AutoButtonColor = false
     runBtn.Parent = card
+    corner(runBtn, 6)
 
-    local rc = Instance.new("UICorner")
-    rc.CornerRadius = UDim.new(0, 6)
-    rc.Parent = runBtn
+    runBtn.MouseEnter:Connect(function()
+        tween(runBtn, TI_FAST, { BackgroundColor3 = C.text })
+    end)
+    runBtn.MouseLeave:Connect(function()
+        tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
+    end)
+
+    -- Hover sur card
+    card.MouseEnter = nil
+    local hoverDetector = Instance.new("TextButton")
+    hoverDetector.BackgroundTransparency = 1
+    hoverDetector.Text = ""
+    hoverDetector.Size = UDim2.new(1, 0, 1, 0)
+    hoverDetector.ZIndex = 0
+    hoverDetector.Parent = card
+    hoverDetector.MouseEnter:Connect(function()
+        tween(card, TI_FAST, { BackgroundColor3 = C.cardHov })
+        tween(cStroke, TI_FAST, { Transparency = 0.2 })
+    end)
+    hoverDetector.MouseLeave:Connect(function()
+        tween(card, TI_FAST, { BackgroundColor3 = C.card })
+        tween(cStroke, TI_FAST, { Transparency = 0.5 })
+    end)
 
     runBtn.MouseButton1Click:Connect(function()
-        runBtn.Text = "Chargement..."
+        runBtn.Text = "..."
+        runBtn.BackgroundColor3 = C.dim
         task.spawn(function()
             local okRun, src = pcall(function() return game:HttpGet(url) end)
+            local success = false
             if okRun and src then
-                local fn = loadstring(src)
-                if fn then fn() end
-                runBtn.Text = "Exécuter"
+                local fn, err = loadstring(src)
+                if fn then
+                    local okExec = pcall(fn)
+                    success = okExec
+                end
+            end
+            if success then
+                runBtn.Text = "OK"
+                runBtn.BackgroundColor3 = C.green
             else
                 runBtn.Text = "Erreur"
+                runBtn.BackgroundColor3 = C.red
             end
+            task.wait(1.5)
+            runBtn.Text = "Exécuter"
+            tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
         end)
     end)
 end
 
--- ═══════════════ RENDRE LA LISTE (onglet + recherche) ═══════════════
+-- ═══════════════ RENDER LIST ═══════════════
 local function render()
-    -- Vider le contenu
     for _, child in ipairs(content:GetChildren()) do
-        if child:IsA("Frame") or child:IsA("TextLabel") then
+        if child:IsA("Frame") or (child:IsA("TextLabel") and child.Name == "Empty") then
             child:Destroy()
         end
     end
 
     local count = 0
+    local q = string.lower(searchQuery)
+
     for _, gameData in ipairs(GAMES) do
-        -- Filtrer par jeu
-        local gamescripts = {}
-        if currentGame == "Tous" or gameData.name == currentGame then
+        if gameData.name ~= "Tous" and (currentGame == "Tous" or gameData.name == currentGame) then
             for _, s in ipairs(gameData.scripts) do
-                -- Filtrer par recherche
-                if searchQuery == "" or string.find(string.lower(s.name), string.lower(searchQuery), 1, true) then
-                    table.insert(gamescripts, s)
+                if q == "" or string.find(string.lower(s.name), q, 1, true)
+                or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
+                    addScriptCard(s.name, s.desc, gameData.name, s.url)
+                    count = count + 1
                 end
             end
         end
-        for _, s in ipairs(gamescripts) do
-            addScriptCard(s.name, s.url)
-            count = count + 1
-        end
     end
 
-    -- Mise à jour du canvas
-    task.defer(function()
-        content.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 10)
-    end)
+    pageSub.Text = count == 1 and "1 script" or (count .. " scripts")
 
     if count == 0 then
         local empty = Instance.new("TextLabel")
-        empty.Size = UDim2.new(1, -6, 0, 40)
+        empty.Name = "Empty"
+        empty.Size = UDim2.new(1, -4, 0, 60)
         empty.BackgroundTransparency = 1
         empty.Text = "Aucun script trouvé"
         empty.TextColor3 = C.dim
         empty.Font = Enum.Font.Gotham
-        empty.TextSize = 14
+        empty.TextSize = 13
         empty.Parent = content
     end
 end
 
--- ═══════════════ CRÉER LES ONGLETS ═══════════════
-local function buildTabs()
-    for _, gameData in ipairs(GAMES) do
-        local tab = Instance.new("TextButton")
-        tab.Size = UDim2.new(0, 8 + #gameData.name * 9, 0, 34)
-        tab.BackgroundColor3 = C.panel
-        tab.Text = gameData.name
-        tab.TextColor3 = C.dim
-        tab.Font = Enum.Font.GothamBold
-        tab.TextSize = 13
-        tab.BorderSizePixel = 0
-        tab.Parent = tabsBar
+-- ═══════════════ TAB BUTTON (sidebar) ═══════════════
+local function makeTab(gameData, index)
+    local tab = Instance.new("TextButton")
+    tab.Size = UDim2.new(1, 0, 0, 36)
+    tab.BackgroundColor3 = C.bg2
+    tab.BackgroundTransparency = 1
+    tab.Text = ""
+    tab.AutoButtonColor = false
+    tab.BorderSizePixel = 0
+    tab.LayoutOrder = index
+    tab.Parent = sbList
+    corner(tab, 6)
 
-        local tCorner = Instance.new("UICorner")
-        tCorner.CornerRadius = UDim.new(0, 6)
-        tCorner.Parent = tab
+    local indicator = Instance.new("Frame")
+    indicator.Position = UDim2.new(0, 0, 0.5, -8)
+    indicator.Size = UDim2.fromOffset(2, 16)
+    indicator.BackgroundColor3 = C.accent
+    indicator.BackgroundTransparency = 1
+    indicator.BorderSizePixel = 0
+    indicator.Parent = tab
+    corner(indicator, 1)
 
-        tab.MouseButton1Click:Connect(function()
-            currentGame = gameData.name
-            -- Reset visuel des tabs
-            for _, t in ipairs(tabsBar:GetChildren()) do
-                if t:IsA("TextButton") then
-                    t.BackgroundColor3 = C.panel
-                    t.TextColor3 = C.dim
-                end
-            end
-            tab.BackgroundColor3 = C.accent
-            tab.TextColor3 = C.bg
-            render()
-        end)
+    local ic = Instance.new("TextLabel")
+    ic.BackgroundTransparency = 1
+    ic.Position = UDim2.new(0, 12, 0, 0)
+    ic.Size = UDim2.new(0, 18, 1, 0)
+    ic.Text = gameData.icon or "·"
+    ic.TextColor3 = C.dim
+    ic.Font = Enum.Font.GothamBold
+    ic.TextSize = 12
+    ic.Parent = tab
+
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Position = UDim2.new(0, 36, 0, 0)
+    lbl.Size = UDim2.new(1, -46, 1, 0)
+    lbl.Text = gameData.name
+    lbl.TextColor3 = C.dim
+    lbl.Font = Enum.Font.GothamSemibold
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = tab
+
+    local function setActive(active)
+        if active then
+            tween(tab, TI_FAST, { BackgroundTransparency = 0, BackgroundColor3 = C.panel })
+            tween(indicator, TI_FAST, { BackgroundTransparency = 0 })
+            tween(ic, TI_FAST, { TextColor3 = C.accent })
+            tween(lbl, TI_FAST, { TextColor3 = C.text })
+        else
+            tween(tab, TI_FAST, { BackgroundTransparency = 1 })
+            tween(indicator, TI_FAST, { BackgroundTransparency = 1 })
+            tween(ic, TI_FAST, { TextColor3 = C.dim })
+            tween(lbl, TI_FAST, { TextColor3 = C.dim })
+        end
     end
+
+    tabButtons[gameData.name] = setActive
+
+    tab.MouseEnter:Connect(function()
+        if currentGame ~= gameData.name then
+            tween(tab, TI_FAST, { BackgroundTransparency = 0.5, BackgroundColor3 = C.panel })
+            tween(lbl, TI_FAST, { TextColor3 = C.text })
+        end
+    end)
+    tab.MouseLeave:Connect(function()
+        if currentGame ~= gameData.name then
+            tween(tab, TI_FAST, { BackgroundTransparency = 1 })
+            tween(lbl, TI_FAST, { TextColor3 = C.dim })
+        end
+    end)
+
+    tab.MouseButton1Click:Connect(function()
+        if currentGame == gameData.name then return end
+        for n, fn in pairs(tabButtons) do fn(n == gameData.name) end
+        currentGame = gameData.name
+        pageTitle.Text = gameData.name
+        render()
+    end)
+end
+
+for i, gameData in ipairs(GAMES) do
+    makeTab(gameData, i)
 end
 
 -- ═══════════════ ÉVÉNEMENTS ═══════════════
@@ -454,118 +757,185 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     render()
 end)
 
-closeBtn.MouseButton1Click:Connect(function()
-    drag.Visible = false
+local isOpen = true
+local function closeHub()
+    isOpen = false
+    tween(blur, TI_MED, { Size = 0 })
+    tween(main, TI_MED, { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 })
+    task.wait(0.2)
+    main.Visible = false
+    main.Size = UDim2.fromOffset(640, 440)
+    main.BackgroundTransparency = 0
     reopen.Visible = true
-end)
+    reopen.BackgroundTransparency = 1
+    reIcon.BackgroundTransparency = 1
+    tween(reopen, TI_MED, { BackgroundTransparency = 0 })
+    tween(reIcon, TI_MED, { BackgroundTransparency = 0 })
+end
 
-reopen.MouseButton1Click:Connect(function()
-    drag.Visible = true
+local function openHub()
+    isOpen = true
     reopen.Visible = false
+    main.Visible = true
+    main.Size = UDim2.fromOffset(0, 0)
+    main.BackgroundTransparency = 1
+    tween(blur, TI_MED, { Size = 8 })
+    tween(main, TI_MED, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
+end
+
+closeBtn.MouseButton1Click:Connect(closeHub)
+minBtn.MouseButton1Click:Connect(closeHub)
+reopen.MouseButton1Click:Connect(openHub)
+
+-- Toggle raccourci (RightShift)
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        if isOpen then closeHub() else openHub() end
+    end
 end)
 
-discordBtn.MouseButton1Click:Connect(function()
-    pcall(function() setclipboard(DISCORD) end)
-end)
-
--- ═══════════════ ÉCRAN DE KEY (premier lancement) ═══════════════
+-- ═══════════════ KEY SCREEN ═══════════════
 local function showKeyScreen()
-    local keyScreen = Instance.new("Frame")
-    keyScreen.Size = UDim2.new(1, 0, 1, 0)
-    keyScreen.BackgroundColor3 = C.bg
-    keyScreen.ZIndex = 10
-    keyScreen.Parent = drag
+    local overlay = Instance.new("Frame")
+    overlay.Name = "KeyOverlay"
+    overlay.Size = UDim2.new(1, 0, 1, 0)
+    overlay.BackgroundColor3 = C.bg
+    overlay.BackgroundTransparency = 0.05
+    overlay.ZIndex = 20
+    overlay.Parent = main
+    corner(overlay, 12)
 
-    local kc = Instance.new("UICorner")
-    kc.CornerRadius = UDim.new(0, 6)
-    kc.Parent = keyScreen
+    local box = Instance.new("Frame")
+    box.AnchorPoint = Vector2.new(0.5, 0.5)
+    box.Position = UDim2.fromScale(0.5, 0.5)
+    box.Size = UDim2.fromOffset(320, 200)
+    box.BackgroundColor3 = C.panel
+    box.BorderSizePixel = 0
+    box.ZIndex = 21
+    box.Parent = overlay
+    corner(box, 10)
+    stroke(box, C.border, 1, 0.3)
 
-    -- Titre de la key screen
-    local keyTitle = Instance.new("TextLabel")
-    keyTitle.BackgroundTransparency = 1
-    keyTitle.Position = UDim2.new(0, 0, 0.5, -70)
-    keyTitle.Size = UDim2.new(1, 0, 0, 30)
-    keyTitle.Text = "ENTRER LA KEY"
-    keyTitle.TextColor3 = C.text
-    keyTitle.Font = Enum.Font.GothamBold
-    keyTitle.TextSize = 24
-    keyTitle.TextXAlignment = Enum.TextXAlignment.Center
-    keyTitle.ZIndex = 11
-    keyTitle.Parent = keyScreen
+    local logo2 = Instance.new("Frame")
+    logo2.AnchorPoint = Vector2.new(0.5, 0)
+    logo2.Position = UDim2.new(0.5, 0, 0, 24)
+    logo2.Size = UDim2.fromOffset(36, 36)
+    logo2.BackgroundColor3 = C.accent
+    logo2.BorderSizePixel = 0
+    logo2.ZIndex = 22
+    logo2.Parent = box
+    corner(logo2, 8)
 
-    -- Champ de saisie
+    local logo2In = Instance.new("Frame")
+    logo2In.AnchorPoint = Vector2.new(0.5, 0.5)
+    logo2In.Position = UDim2.fromScale(0.5, 0.5)
+    logo2In.Size = UDim2.fromOffset(14, 14)
+    logo2In.BackgroundColor3 = C.bg
+    logo2In.BorderSizePixel = 0
+    logo2In.ZIndex = 23
+    logo2In.Parent = logo2
+    corner(logo2In, 3)
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.Position = UDim2.new(0, 0, 0, 70)
+    title.Size = UDim2.new(1, 0, 0, 20)
+    title.Text = "Entrer la clé"
+    title.TextColor3 = C.text
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 15
+    title.ZIndex = 22
+    title.Parent = box
+
+    local keyIn = Instance.new("Frame")
+    keyIn.AnchorPoint = Vector2.new(0.5, 0)
+    keyIn.Position = UDim2.new(0.5, 0, 0, 100)
+    keyIn.Size = UDim2.fromOffset(260, 36)
+    keyIn.BackgroundColor3 = C.bg2
+    keyIn.BorderSizePixel = 0
+    keyIn.ZIndex = 22
+    keyIn.Parent = box
+    corner(keyIn, 6)
+    local kiStroke = stroke(keyIn, C.border, 1, 0.4)
+
     local keyBox = Instance.new("TextBox")
-    keyBox.Position = UDim2.new(0.5, -110, 0.5, -10)
-    keyBox.Size = UDim2.new(0, 220, 0, 38)
-    keyBox.BackgroundColor3 = C.panel
+    keyBox.BackgroundTransparency = 1
+    keyBox.Position = UDim2.new(0, 12, 0, 0)
+    keyBox.Size = UDim2.new(1, -24, 1, 0)
     keyBox.Text = ""
-    keyBox.PlaceholderText = "Key..."
+    keyBox.PlaceholderText = "Clé..."
     keyBox.TextColor3 = C.text
     keyBox.PlaceholderColor3 = C.dim
     keyBox.Font = Enum.Font.Gotham
-    keyBox.TextSize = 14
-    keyBox.ZIndex = 11
-    keyBox.Parent = keyScreen
+    keyBox.TextSize = 13
+    keyBox.TextXAlignment = Enum.TextXAlignment.Left
+    keyBox.ClearTextOnFocus = false
+    keyBox.ZIndex = 23
+    keyBox.Parent = keyIn
 
-    local kbCorner = Instance.new("UICorner")
-    kbCorner.CornerRadius = UDim.new(0, 6)
-    kbCorner.Parent = keyBox
-
-    -- Bouton valider
-    local keyBtn = Instance.new("TextButton")
-    keyBtn.Position = UDim2.new(0.5, -110, 0.5, 38)
-    keyBtn.Size = UDim2.new(0, 220, 0, 36)
-    keyBtn.BackgroundColor3 = C.accent
-    keyBtn.Text = "Valider"
-    keyBtn.TextColor3 = C.bg
-    keyBtn.Font = Enum.Font.GothamBold
-    keyBtn.TextSize = 14
-    keyBtn.ZIndex = 11
-    keyBtn.Parent = keyScreen
-
-    local kbc = Instance.new("UICorner")
-    kbc.CornerRadius = UDim.new(0, 6)
-    kbc.Parent = keyBtn
-
-    -- Message d'erreur
-    local errMsg = Instance.new("TextLabel")
-    errMsg.BackgroundTransparency = 1
-    errMsg.Position = UDim2.new(0, 0, 0.5, 82)
-    errMsg.Size = UDim2.new(1, 0, 0, 20)
-    errMsg.Text = ""
-    errMsg.TextColor3 = Color3.fromRGB(220, 90, 90)
-    errMsg.Font = Enum.Font.Gotham
-    errMsg.TextSize = 13
-    errMsg.ZIndex = 11
-    errMsg.Parent = keyScreen
-
-    keyBtn.MouseButton1Click:Connect(function()
-        if keyBox.Text == KEY then
-            saveKey()
-            keyScreen:Destroy()
-        else
-            errMsg.Text = "Key incorrecte !"
-            task.delay(2, function()
-                if errMsg and errMsg.Parent then errMsg.Text = "" end
-            end)
-        end
+    keyBox.Focused:Connect(function()
+        tween(kiStroke, TI_FAST, { Color = C.borderLt, Transparency = 0 })
     end)
+    keyBox.FocusLost:Connect(function()
+        tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+    end)
+
+    local btn = Instance.new("TextButton")
+    btn.AnchorPoint = Vector2.new(0.5, 0)
+    btn.Position = UDim2.new(0.5, 0, 0, 146)
+    btn.Size = UDim2.fromOffset(260, 34)
+    btn.BackgroundColor3 = C.accent
+    btn.Text = "Valider"
+    btn.TextColor3 = C.bg
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.BorderSizePixel = 0
+    btn.AutoButtonColor = false
+    btn.ZIndex = 22
+    btn.Parent = box
+    corner(btn, 6)
+
+    btn.MouseEnter:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.text }) end)
+    btn.MouseLeave:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.accent }) end)
+
+    local function validate()
+        if keyBox.Text == KEY then
+            keySaved = true
+            tween(overlay, TI_MED, { BackgroundTransparency = 1 })
+            tween(box, TI_MED, { Size = UDim2.fromOffset(320, 0), BackgroundTransparency = 1 })
+            task.wait(0.25)
+            overlay:Destroy()
+        else
+            local orig = keyIn.Position
+            for i = 1, 4 do
+                keyIn.Position = orig + UDim2.fromOffset((i % 2 == 0) and -6 or 6, 0)
+                task.wait(0.04)
+            end
+            keyIn.Position = orig
+            tween(kiStroke, TI_FAST, { Color = C.red, Transparency = 0 })
+            task.wait(1)
+            tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+        end
+    end
+
+    btn.MouseButton1Click:Connect(validate)
+    keyBox.FocusLost:Connect(function(enter) if enter then validate() end end)
 end
 
--- ═══════════════ INITIALISATION ═══════════════
-buildTabs()
+-- ═══════════════ INIT ═══════════════
+if tabButtons["Tous"] then tabButtons["Tous"](true) end
 render()
 
--- Premier tab sélectionné
-local firstTab = tabsBar:FindFirstChildWhichIsA("TextButton")
-if firstTab then
-    firstTab.BackgroundColor3 = C.accent
-    firstTab.TextColor3 = C.bg
-end
+-- Intro animation
+main.Size = UDim2.fromOffset(0, 0)
+main.BackgroundTransparency = 1
+tween(blur, TI_MED, { Size = 8 })
+tween(main, TI_SLOW, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
 
--- Afficher la key screen si pas encore validée
-if not checkKey() then
+if not keySaved then
+    task.wait(0.4)
     showKeyScreen()
 end
 
-print("[MonHub] Charge avec succes ! v" .. VERSION)
+print("[MonHub] v" .. VERSION .. " chargé — RightShift pour toggle")
