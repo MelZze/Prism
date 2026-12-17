@@ -43,8 +43,20 @@ local CONFIG = {
 }
 
 -- ═══════════════ NETTOYAGE ANCIENNE INSTANCE ═══════════════
-if _G.PrismESP and _G.PrismESP.destroy then
-    pcall(_G.PrismESP.destroy)
+-- getgenv() persiste entre les ré-exécutions (contrairement à _G par script).
+-- Session = JobId du serveur : si elle a changé (téléport/nouveau monde), les anciens
+-- objets Drawing sont déjà détruits avec le renderer → NE PAS les toucher (crash natif).
+local genv = (getgenv and getgenv()) or _G
+local SESSION = tostring(game.JobId)
+
+if genv.__PrismESP then
+    local old = genv.__PrismESP
+    if old.session == SESSION then
+        pcall(old.destroy)   -- même serveur : nettoyage complet (drawings valides)
+    else
+        pcall(old.softStop)  -- nouveau serveur : coupe juste les connexions mortes
+    end
+    genv.__PrismESP = nil
 end
 
 -- ═══════════════ HELPERS ═══════════════
@@ -280,19 +292,32 @@ connections[#connections+1] = UserInputService.InputBegan:Connect(function(input
 end)
 
 -- ═══════════════ CONTRÔLEUR GLOBAL ═══════════════
+-- softStop : coupe les connexions SANS toucher aux Drawing (utilisé après téléport,
+-- quand les objets sont déjà morts et qu'un :Remove() crasherait).
+local function softStop()
+    CONFIG.enabled = false
+    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    connections = {}
+    espObjects = {}
+end
+
+-- destroy : nettoyage complet (connexions + Drawing), pour un re-run sur le MÊME serveur.
 local function destroy()
+    CONFIG.enabled = false
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     connections = {}
     for plr, obj in pairs(espObjects) do destroyEspObject(obj) end
     espObjects = {}
-    _G.PrismESP = nil
 end
 
-_G.PrismESP = {
+genv.__PrismESP = {
+    session = SESSION,
     config  = CONFIG,
     toggle  = function() CONFIG.enabled = not CONFIG.enabled end,
     set     = function(k, v) CONFIG[k] = v end,
     destroy = destroy,
+    softStop= softStop,
 }
+_G.PrismESP = genv.__PrismESP -- alias pratique
 
 print("[Prism:ESP] Player ESP chargé — " .. #Players:GetPlayers() .. " joueurs · toggle = RightCtrl")

@@ -367,7 +367,6 @@ local TI_SLOW = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection
 -- `pattern`  : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
 -- `placeIds` : liste des PlaceId Roblox du jeu (pour auto-selection au lancement)
 local GAMES = {
-    { name = "Tous",        pattern = {{1,1},{1,1}}, scripts = {} },
     { name = "Blox Fruits", pattern = {{1,0},{1,1}}, placeIds = { 2753915549, 4442272183, 7449423635 }, scripts = {
         { name = "Auto Farm",   desc = "Farm auto de mobs",    url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua" },
         { name = "ESP Players", desc = "Voir les joueurs",     url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua" },
@@ -380,6 +379,9 @@ local GAMES = {
     }},
 }
 
+-- Jeu par défaut (premier onglet) depuis qu'il n'y a plus de catégorie "Tous"
+local DEFAULT_GAME = GAMES[1].name
+
 -- Détection auto du jeu courant via game.PlaceId
 local function detectCurrentGame()
     local pid = game.PlaceId
@@ -390,7 +392,7 @@ local function detectCurrentGame()
             end
         end
     end
-    return "Tous"
+    return DEFAULT_GAME
 end
 
 -- ═══════════════ NETTOYAGE ═══════════════
@@ -1044,7 +1046,7 @@ local pageTitle = Instance.new("TextLabel")
 pageTitle.BackgroundTransparency = 1
 pageTitle.Position = UDim2.new(0, 20, 0, 14)
 pageTitle.Size = UDim2.new(1, -120, 0, 20)
-pageTitle.Text = "Tous"
+pageTitle.Text = DEFAULT_GAME
 pageTitle.TextColor3 = C.text
 pageTitle.Font = Enum.Font.GothamBold
 pageTitle.TextSize = 18
@@ -1351,7 +1353,7 @@ local function showToast(title, body, accentColor, duration)
 end
 
 -- ═══════════════ ÉTAT ═══════════════
-local currentGame = "Tous"
+local currentGame = DEFAULT_GAME
 local searchQuery = ""
 local keySaved    = false
 local tabButtons  = {}
@@ -2416,16 +2418,16 @@ end)
 
 -- ═══════════════ APPARITION DU HUB ═══════════════
 local function revealHub()
-    -- Auto-selection du jeu si PlaceId correspond et accès ouvert
+    -- Jeu sélectionné : auto-détecté si PlaceId match + accès, sinon le 1er onglet
     local autoGame = detectCurrentGame()
-    if autoGame ~= "Tous" and (hasGlobal() or hasGame(autoGame)) then
-        currentGame = autoGame
-        pageTitle.Text = autoGame
-        for n, fn in pairs(tabButtons) do fn(n == autoGame) end
+    local target = DEFAULT_GAME
+    if autoGame ~= DEFAULT_GAME and (hasGlobal() or hasGame(autoGame)) then
+        target = autoGame
         print("[Prism:Auto] Jeu détecté :", autoGame, "(PlaceId", game.PlaceId .. ")")
-    else
-        if tabButtons["Tous"] then tabButtons["Tous"](true) end
     end
+    currentGame = target
+    pageTitle.Text = target
+    for n, fn in pairs(tabButtons) do fn(n == target) end
     refreshAllLocks()
     main.Visible = true
     main.Size = UDim2.fromOffset(0, 0)
