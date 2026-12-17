@@ -17,8 +17,203 @@ local coreGui            = game:GetService("CoreGui")
 -- ═══════════════ CONFIG ═══════════════
 local HUB_NAME  = "Prism"
 local VERSION   = "2.0"
-local KEY       = "MONKEY123"
 local DISCORD   = "https://discord.gg/tonserveur"
+
+-- ═══════════════ KEY SYSTEM ═══════════════
+-- API : POST { key, userId } → { valid=true, scope="global"|<jeu>, duration="1d|1w|1m|6m|1y|alltime", expires_at }
+local KEY_API = "https://prism-keys.voksy-social-cloud.workers.dev/validate"
+
+-- Table locale : utilisée si KEY_API est nil ou en fallback.
+-- `user` = UserId Roblox autorisé (nil = n'importe qui peut utiliser la clé une fois).
+-- `scope` = "global" (tout le hub) ou nom exact d'un jeu.
+-- `duration` = "1d" | "1w" | "1m" | "6m" | "1y" | "alltime".
+local LOCAL_KEYS = {
+    ["GLOBAL-DAY-DEMO"]   = { user = nil, scope = "global",      duration = "1d" },
+    ["GLOBAL-WEEK-DEMO"]  = { user = nil, scope = "global",      duration = "1w" },
+    ["GLOBAL-VIP"]        = { user = nil, scope = "global",      duration = "alltime" },
+    ["BF-DAY-DEMO"]       = { user = nil, scope = "Blox Fruits", duration = "1d" },
+    ["BF-MONTH-DEMO"]     = { user = nil, scope = "Blox Fruits", duration = "1m" },
+    ["MM2-WEEK-DEMO"]     = { user = nil, scope = "MM2",         duration = "1w" },
+}
+
+local DURATIONS = {
+    ["1d"]      = { label = "1 jour",    seconds = 86400 },
+    ["1w"]      = { label = "1 semaine", seconds = 604800 },
+    ["1m"]      = { label = "1 mois",    seconds = 2592000 },
+    ["6m"]      = { label = "6 mois",    seconds = 15552000 },
+    ["1y"]      = { label = "1 an",      seconds = 31536000 },
+    ["alltime"] = { label = "Lifetime",  seconds = math.huge },
+}
+
+local USER_ID       = tostring(player.UserId)
+local STORAGE_FILE  = "prism_access_" .. USER_ID .. ".json"
+
+-- État des accès de l'utilisateur
+-- global : { key, expires, duration }
+-- games  : { [nomJeu] = { key, expires, duration } }
+local access = { global = nil, games = {} }
+
+-- ═══════════════ PERSISTANCE (si executor supporte) ═══════════════
+local function saveAccess()
+    if not writefile then return end
+    pcall(function()
+        local data = { global = access.global, games = access.games }
+        -- math.huge n'est pas JSON-serialisable
+        local function sanitize(t)
+            if not t then return nil end
+            local c = {}
+            for k, v in pairs(t) do c[k] = v end
+            if c.expires == math.huge then c.expires = -1 end
+            return c
+        end
+        data.global = sanitize(data.global)
+        local sg = {}
+        for k, v in pairs(data.games) do sg[k] = sanitize(v) end
+        data.games = sg
+        writefile(STORAGE_FILE, HttpService:JSONEncode(data))
+    end)
+end
+
+local function loadAccess()
+    if not (readfile and isfile) then return end
+    pcall(function()
+        if not isfile(STORAGE_FILE) then return end
+        local raw = readfile(STORAGE_FILE)
+        local data = HttpService:JSONDecode(raw)
+        local function restore(t)
+            if not t then return nil end
+            if t.expires == -1 then t.expires = math.huge end
+            return t
+        end
+        access.global = restore(data.global)
+        access.games = {}
+        for k, v in pairs(data.games or {}) do access.games[k] = restore(v) end
+    end)
+end
+
+-- ═══════════════ VÉRIFS ACCÈS ═══════════════
+local function stillValid(entry)
+    if not entry then return false end
+    if entry.expires == math.huge then return true end
+    return entry.expires > os.time()
+end
+
+local function hasGlobal() return stillValid(access.global) end
+local function hasGame(name)
+    return hasGlobal() or stillValid(access.games[name])
+end
+local function hasAny()
+    if hasGlobal() then return true end
+    for _, e in pairs(access.games) do if stillValid(e) then return true end end
+    return false
+end
+
+-- ═══════════════ HTTP HELPER (couvre tous les exécuteurs) ═══════════════
+local function httpPostJson(url, bodyTable)
+    local body = HttpService:JSONEncode(bodyTable)
+    local headers = { ["Content-Type"] = "application/json" }
+
+    -- Essaie chaque fonction HTTP connue (order : exécuteurs les plus courants)
+    local env = (getgenv and getgenv()) or _G
+    local fn =
+        (syn and syn.request) or
+        (http and http.request) or
+        (fluxus and fluxus.request) or
+        env.request or
+        env.http_request or
+        (rawget(_G, "request")) or
+        (rawget(_G, "http_request"))
+
+    if not fn then
+        return nil, "no_http_function"
+    end
+
+    local ok, resp = pcall(fn, {
+        Url     = url,
+        Method  = "POST",
+        Headers = headers,
+        Body    = body,
+    })
+    if not ok then return nil, "http_exception: " .. tostring(resp) end
+    if not resp then return nil, "no_response" end
+
+    local status = resp.StatusCode or resp.status_code or resp.Status or 0
+    local rbody  = resp.Body or resp.body or ""
+    if status < 200 or status >= 300 then
+        return nil, "http_" .. tostring(status) .. ": " .. tostring(rbody):sub(1, 100)
+    end
+
+    local okJson, decoded = pcall(function() return HttpService:JSONDecode(rbody) end)
+    if not okJson then return nil, "bad_json: " .. tostring(rbody):sub(1, 100) end
+    return decoded
+end
+
+-- ═══════════════ VALIDATION D'UNE KEY ═══════════════
+local function validateKey(key)
+    key = (key or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if key == "" then return nil, "Clé vide" end
+
+    -- API en ligne
+    if KEY_API then
+        local res, httpErr = httpPostJson(KEY_API, { key = key, userId = USER_ID })
+        if res then
+            if res.valid then
+                return {
+                    scope      = res.scope,
+                    duration   = res.duration,
+                    expires_at = res.expires_at,
+                }
+            else
+                return nil, "Backend: " .. tostring(res.error or "unknown")
+            end
+        else
+            -- HTTP a échoué : on tente le fallback local mais on note l'erreur
+            print("[Prism] HTTP erreur :", httpErr)
+        end
+    end
+
+    -- Fallback local
+    local entry = LOCAL_KEYS[key]
+    if entry then
+        if entry.user and tostring(entry.user) ~= USER_ID then
+            return nil, "Clé liée à un autre utilisateur"
+        end
+        return { scope = entry.scope, duration = entry.duration }
+    end
+
+    return nil, "Clé invalide"
+end
+
+-- ═══════════════ ACCORDER L'ACCÈS ═══════════════
+local function grantAccess(key, scope, duration, serverExpires)
+    local expires
+    if serverExpires ~= nil then
+        -- Backend : utilise l'expiration qu'il a calculée (lifetime = -1 → math.huge)
+        expires = (serverExpires == -1) and math.huge or serverExpires
+    else
+        local d = DURATIONS[duration] or DURATIONS["1d"]
+        expires = d.seconds == math.huge and math.huge or (os.time() + d.seconds)
+    end
+    local entry = { key = key, expires = expires, duration = duration }
+    if scope == "global" then
+        access.global = entry
+    else
+        access.games[scope] = entry
+    end
+    saveAccess()
+end
+
+local function formatExpiry(entry)
+    if not entry then return "—" end
+    if entry.expires == math.huge then return "Lifetime" end
+    local remaining = entry.expires - os.time()
+    if remaining <= 0 then return "Expiré" end
+    if remaining >= 86400 then return math.floor(remaining / 86400) .. "j restants"
+    elseif remaining >= 3600 then return math.floor(remaining / 3600) .. "h restantes"
+    else return math.floor(remaining / 60) .. "min restantes" end
+end
+
+loadAccess()
 
 -- ═══════════════ PALETTE ═══════════════
 local C = {
@@ -57,8 +252,10 @@ local GAMES = {
 
 -- ═══════════════ NETTOYAGE ═══════════════
 for _, parent in ipairs({ playerGui, coreGui }) do
-    local old = parent:FindFirstChild("MonHub")
-    if old then old:Destroy() end
+    for _, n in ipairs({ "MonHub", "Prism", "PrismHub" }) do
+        local old = parent:FindFirstChild(n)
+        if old then old:Destroy() end
+    end
 end
 
 -- ═══════════════ HELPERS ═══════════════
@@ -97,7 +294,7 @@ end
 
 -- ═══════════════ GUI ROOT ═══════════════
 local gui = Instance.new("ScreenGui")
-gui.Name = "MonHub"
+gui.Name = "Prism"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -277,6 +474,49 @@ local sbLayout = Instance.new("UIListLayout")
 sbLayout.Padding = UDim.new(0, 4)
 sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
 sbLayout.Parent = sbList
+
+-- Bouton "+ Ajouter une clé" (au-dessus du Discord)
+local addKeyBtn = Instance.new("TextButton")
+addKeyBtn.AnchorPoint = Vector2.new(0, 1)
+addKeyBtn.Position = UDim2.new(0, 10, 1, -62)
+addKeyBtn.Size = UDim2.new(1, -20, 0, 36)
+addKeyBtn.BackgroundColor3 = C.panel
+addKeyBtn.Text = ""
+addKeyBtn.AutoButtonColor = false
+addKeyBtn.BorderSizePixel = 0
+addKeyBtn.Parent = sidebar
+corner(addKeyBtn, 8)
+local addKeyStroke = stroke(addKeyBtn, C.border, 1, 0.4)
+
+local addPlus = Instance.new("TextLabel")
+addPlus.BackgroundTransparency = 1
+addPlus.Position = UDim2.new(0, 12, 0, 0)
+addPlus.Size = UDim2.new(0, 20, 1, 0)
+addPlus.Text = "+"
+addPlus.TextColor3 = C.accent
+addPlus.Font = Enum.Font.GothamBold
+addPlus.TextSize = 16
+addPlus.Parent = addKeyBtn
+
+local addLbl = Instance.new("TextLabel")
+addLbl.BackgroundTransparency = 1
+addLbl.Position = UDim2.new(0, 36, 0, 0)
+addLbl.Size = UDim2.new(1, -46, 1, 0)
+addLbl.Text = "Ajouter une clé"
+addLbl.TextColor3 = C.text
+addLbl.Font = Enum.Font.GothamSemibold
+addLbl.TextSize = 12
+addLbl.TextXAlignment = Enum.TextXAlignment.Left
+addLbl.Parent = addKeyBtn
+
+addKeyBtn.MouseEnter:Connect(function()
+    tween(addKeyBtn, TI_FAST, { BackgroundColor3 = C.cardHov })
+    tween(addKeyStroke, TI_FAST, { Transparency = 0.1 })
+end)
+addKeyBtn.MouseLeave:Connect(function()
+    tween(addKeyBtn, TI_FAST, { BackgroundColor3 = C.panel })
+    tween(addKeyStroke, TI_FAST, { Transparency = 0.4 })
+end)
 
 -- Footer sidebar (Discord)
 local sbFooter = Instance.new("Frame")
@@ -520,6 +760,9 @@ local searchQuery = ""
 local keySaved    = false
 local tabButtons  = {}
 
+-- Forward declarations (définies plus bas, utilisées par addScriptCard/render)
+local showKeyDialog, showKeyScreen, refreshAllLocks, render
+
 -- ═══════════════ CARD SCRIPT ═══════════════
 local function addScriptCard(name, desc, gameName, url, index)
     local card = Instance.new("Frame")
@@ -624,6 +867,22 @@ local function addScriptCard(name, desc, gameName, url, index)
     end)
 
     runBtn.MouseButton1Click:Connect(function()
+        -- Vérif accès
+        if not hasGame(gameName) then
+            runBtn.Text = "Verrouillé"
+            runBtn.BackgroundColor3 = C.red
+            task.wait(1)
+            runBtn.Text = "Exécuter"
+            tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
+            showKeyDialog({
+                title = "Accès requis",
+                sub   = "Entre une clé pour " .. gameName .. " ou une clé globale",
+            }, function()
+                refreshAllLocks()
+                render()
+            end)
+            return
+        end
         runBtn.Text = "..."
         runBtn.BackgroundColor3 = C.dim
         task.spawn(function()
@@ -651,7 +910,7 @@ local function addScriptCard(name, desc, gameName, url, index)
 end
 
 -- ═══════════════ RENDER LIST ═══════════════
-local function render()
+function render()
     for _, child in ipairs(content:GetChildren()) do
         if child:IsA("Frame") or (child:IsA("TextLabel") and child.Name == "Empty") then
             child:Destroy()
@@ -661,34 +920,114 @@ local function render()
     local count = 0
     local q = string.lower(searchQuery)
 
+    local onTous = (currentGame == "Tous")
     for _, gameData in ipairs(GAMES) do
-        if gameData.name ~= "Tous" and (currentGame == "Tous" or gameData.name == currentGame) then
-            for _, s in ipairs(gameData.scripts) do
-                if q == "" or string.find(string.lower(s.name), q, 1, true)
-                or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
-                    addScriptCard(s.name, s.desc, gameData.name, s.url, count)
-                    count = count + 1
+        if gameData.name ~= "Tous" and (onTous or gameData.name == currentGame) then
+            -- En mode "Tous" : masque les scripts dont le jeu est verrouillé
+            local showThisGame = onTous and hasGame(gameData.name) or (not onTous)
+            if showThisGame then
+                for _, s in ipairs(gameData.scripts) do
+                    if q == "" or string.find(string.lower(s.name), q, 1, true)
+                    or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
+                        addScriptCard(s.name, s.desc, gameData.name, s.url, count)
+                        count = count + 1
+                    end
                 end
             end
         end
     end
 
-    pageSub.Text = count == 1 and "1 script" or (count .. " scripts")
+    -- Sous-titre : nombre + statut d'accès pour le jeu courant
+    local base = count == 1 and "1 script" or (count .. " scripts")
+    if currentGame == "Tous" then
+        if hasGlobal() then
+            base = base .. "  ·  Accès global (" .. formatExpiry(access.global) .. ")"
+        end
+    else
+        if hasGlobal() then
+            base = base .. "  ·  Via accès global"
+        elseif hasGame(currentGame) then
+            base = base .. "  ·  " .. formatExpiry(access.games[currentGame])
+        else
+            base = base .. "  ·  Verrouillé"
+        end
+    end
+    pageSub.Text = base
 
     if count == 0 then
-        local empty = Instance.new("TextLabel")
-        empty.Name = "Empty"
-        empty.Size = UDim2.new(1, -4, 0, 60)
-        empty.BackgroundTransparency = 1
-        empty.Text = "Aucun script trouvé"
-        empty.TextColor3 = C.dim
-        empty.Font = Enum.Font.Gotham
-        empty.TextSize = 13
-        empty.Parent = content
+        -- Jeu verrouillé : affiche une card d'invitation
+        if currentGame ~= "Tous" and not hasGame(currentGame) then
+            local lockCard = Instance.new("Frame")
+            lockCard.Name = "LockCard"
+            lockCard.Size = UDim2.new(1, -4, 0, 140)
+            lockCard.BackgroundColor3 = C.card
+            lockCard.BorderSizePixel = 0
+            lockCard.Parent = content
+            corner(lockCard, 10)
+            stroke(lockCard, C.border, 1, 0.4)
+
+            local lockTitle = Instance.new("TextLabel")
+            lockTitle.BackgroundTransparency = 1
+            lockTitle.Position = UDim2.new(0, 0, 0, 24)
+            lockTitle.Size = UDim2.new(1, 0, 0, 20)
+            lockTitle.Text = currentGame .. " est verrouillé"
+            lockTitle.TextColor3 = C.text
+            lockTitle.Font = Enum.Font.GothamBold
+            lockTitle.TextSize = 14
+            lockTitle.Parent = lockCard
+
+            local lockSub = Instance.new("TextLabel")
+            lockSub.BackgroundTransparency = 1
+            lockSub.Position = UDim2.new(0, 20, 0, 46)
+            lockSub.Size = UDim2.new(1, -40, 0, 14)
+            lockSub.Text = "Ajoute une clé pour ce jeu ou une clé globale."
+            lockSub.TextColor3 = C.dim
+            lockSub.Font = Enum.Font.Gotham
+            lockSub.TextSize = 11
+            lockSub.Parent = lockCard
+
+            local unlockBtn = Instance.new("TextButton")
+            unlockBtn.AnchorPoint = Vector2.new(0.5, 0)
+            unlockBtn.Position = UDim2.new(0.5, 0, 0, 78)
+            unlockBtn.Size = UDim2.fromOffset(180, 36)
+            unlockBtn.BackgroundColor3 = C.accent
+            unlockBtn.Text = "Ajouter une clé"
+            unlockBtn.TextColor3 = C.bg
+            unlockBtn.Font = Enum.Font.GothamBold
+            unlockBtn.TextSize = 12
+            unlockBtn.BorderSizePixel = 0
+            unlockBtn.AutoButtonColor = false
+            unlockBtn.Parent = lockCard
+            corner(unlockBtn, 8)
+
+            unlockBtn.MouseEnter:Connect(function() tween(unlockBtn, TI_FAST, { BackgroundColor3 = C.text }) end)
+            unlockBtn.MouseLeave:Connect(function() tween(unlockBtn, TI_FAST, { BackgroundColor3 = C.accent }) end)
+            unlockBtn.MouseButton1Click:Connect(function()
+                showKeyDialog({
+                    title = "Débloquer " .. currentGame,
+                    sub   = "Entre une clé pour ce jeu ou une clé globale",
+                }, function()
+                    refreshAllLocks()
+                    render()
+                end)
+            end)
+        else
+            local empty = Instance.new("TextLabel")
+            empty.Name = "Empty"
+            empty.Size = UDim2.new(1, -4, 0, 60)
+            empty.BackgroundTransparency = 1
+            empty.Text = "Aucun script trouvé"
+            empty.TextColor3 = C.dim
+            empty.Font = Enum.Font.Gotham
+            empty.TextSize = 13
+            empty.Parent = content
+        end
     end
 end
 
 -- ═══════════════ TAB BUTTON (sidebar) ═══════════════
+local tabRefs = {} -- name -> { tab, lock, lbl, ic, indicator, setActive, refreshLock }
+
 local function makeTab(gameData, index)
     local tab = Instance.new("TextButton")
     tab.Size = UDim2.new(1, 0, 0, 36)
@@ -723,13 +1062,26 @@ local function makeTab(gameData, index)
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
     lbl.Position = UDim2.new(0, 36, 0, 0)
-    lbl.Size = UDim2.new(1, -46, 1, 0)
+    lbl.Size = UDim2.new(1, -62, 1, 0)
     lbl.Text = gameData.name
     lbl.TextColor3 = C.dim
     lbl.Font = Enum.Font.GothamSemibold
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = tab
+
+    -- Lock icon à droite (visible si pas d'accès au jeu)
+    local lock = Instance.new("TextLabel")
+    lock.AnchorPoint = Vector2.new(1, 0.5)
+    lock.Position = UDim2.new(1, -10, 0.5, 0)
+    lock.Size = UDim2.fromOffset(16, 16)
+    lock.BackgroundTransparency = 1
+    lock.Text = "L"
+    lock.TextColor3 = C.dim2
+    lock.Font = Enum.Font.GothamBold
+    lock.TextSize = 10
+    lock.Visible = false
+    lock.Parent = tab
 
     local function setActive(active)
         if active then
@@ -746,6 +1098,14 @@ local function makeTab(gameData, index)
     end
 
     tabButtons[gameData.name] = setActive
+
+    local function refreshLock()
+        -- Pas de lock sur "Tous" (affiche uniquement ce à quoi l'user a accès via render)
+        if gameData.name == "Tous" then lock.Visible = false; return end
+        lock.Visible = not hasGame(gameData.name)
+    end
+    refreshLock()
+    tabRefs[gameData.name] = { tab = tab, lock = lock, refreshLock = refreshLock }
 
     tab.MouseEnter:Connect(function()
         if currentGame ~= gameData.name then
@@ -767,6 +1127,12 @@ local function makeTab(gameData, index)
         pageTitle.Text = gameData.name
         render()
     end)
+end
+
+function refreshAllLocks()
+    for _, ref in pairs(tabRefs) do
+        if ref.refreshLock then ref.refreshLock() end
+    end
 end
 
 for i, gameData in ipairs(GAMES) do
@@ -817,16 +1183,35 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
--- ═══════════════ KEY SCREEN (standalone, avant le hub) ═══════════════
-local function showKeyScreen(onSuccess)
+-- ═══════════════ KEY DIALOG (réutilisable : page d'entrée + ajout clé) ═══════════════
+function showKeyDialog(opts, onSuccess)
+    opts = opts or {}
+    local standalone = opts.standalone  -- true = avant le hub ; false = dialog modal interne
+    local titleText  = opts.title or (HUB_NAME .. " · Authentification")
+    local subText    = opts.sub or "Entre ta clé pour continuer"
+    local overlay
+    if not standalone then
+        overlay = Instance.new("TextButton")
+        overlay.Name = "DialogOverlay"
+        overlay.Size = UDim2.fromScale(1, 1)
+        overlay.BackgroundColor3 = Color3.new(0, 0, 0)
+        overlay.BackgroundTransparency = 1
+        overlay.AutoButtonColor = false
+        overlay.Text = ""
+        overlay.ZIndex = 50
+        overlay.Parent = gui
+        tween(overlay, TI_MED, { BackgroundTransparency = 0.5 })
+    end
+
     local box = Instance.new("Frame")
     box.Name = "KeyWindow"
     box.AnchorPoint = Vector2.new(0.5, 0.5)
     box.Position = UDim2.fromScale(0.5, 0.5)
-    box.Size = UDim2.fromOffset(360, 240)
+    box.Size = UDim2.fromOffset(380, 260)
     box.BackgroundColor3 = C.bg
     box.BorderSizePixel = 0
-    box.Parent = gui
+    box.ZIndex = 51
+    box.Parent = overlay or gui
     corner(box, 12)
     stroke(box, C.border, 1, 0.2)
 
@@ -852,28 +1237,31 @@ local function showKeyScreen(onSuccess)
     title.BackgroundTransparency = 1
     title.Position = UDim2.new(0, 0, 0, 82)
     title.Size = UDim2.new(1, 0, 0, 22)
-    title.Text = HUB_NAME .. " · Authentification"
+    title.Text = titleText
     title.TextColor3 = C.text
     title.Font = Enum.Font.GothamBold
     title.TextSize = 15
+    title.ZIndex = 52
     title.Parent = box
 
     local subTitle = Instance.new("TextLabel")
     subTitle.BackgroundTransparency = 1
     subTitle.Position = UDim2.new(0, 0, 0, 104)
     subTitle.Size = UDim2.new(1, 0, 0, 14)
-    subTitle.Text = "Entre ta clé pour continuer"
+    subTitle.Text = subText
     subTitle.TextColor3 = C.dim
     subTitle.Font = Enum.Font.Gotham
     subTitle.TextSize = 11
+    subTitle.ZIndex = 52
     subTitle.Parent = box
 
     local keyIn = Instance.new("Frame")
     keyIn.AnchorPoint = Vector2.new(0.5, 0)
-    keyIn.Position = UDim2.new(0.5, 0, 0, 132)
-    keyIn.Size = UDim2.fromOffset(290, 38)
+    keyIn.Position = UDim2.new(0.5, 0, 0, 136)
+    keyIn.Size = UDim2.fromOffset(310, 38)
     keyIn.BackgroundColor3 = C.panel
     keyIn.BorderSizePixel = 0
+    keyIn.ZIndex = 52
     keyIn.Parent = box
     corner(keyIn, 8)
     local kiStroke = stroke(keyIn, C.border, 1, 0.4)
@@ -890,6 +1278,7 @@ local function showKeyScreen(onSuccess)
     keyBox.TextSize = 13
     keyBox.TextXAlignment = Enum.TextXAlignment.Left
     keyBox.ClearTextOnFocus = false
+    keyBox.ZIndex = 53
     keyBox.Parent = keyIn
 
     keyBox.Focused:Connect(function()
@@ -899,10 +1288,23 @@ local function showKeyScreen(onSuccess)
         tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
     end)
 
+    -- Message de résultat (sous le champ)
+    local resultLbl = Instance.new("TextLabel")
+    resultLbl.BackgroundTransparency = 1
+    resultLbl.Position = UDim2.new(0, 10, 0, 180)
+    resultLbl.Size = UDim2.new(1, -20, 0, 18)
+    resultLbl.Text = ""
+    resultLbl.TextColor3 = C.dim
+    resultLbl.Font = Enum.Font.GothamSemibold
+    resultLbl.TextSize = 11
+    resultLbl.TextWrapped = true
+    resultLbl.ZIndex = 52
+    resultLbl.Parent = box
+
     local btn = Instance.new("TextButton")
     btn.AnchorPoint = Vector2.new(0.5, 0)
-    btn.Position = UDim2.new(0.5, 0, 0, 180)
-    btn.Size = UDim2.fromOffset(290, 36)
+    btn.Position = UDim2.new(0.5, 0, 0, 202)
+    btn.Size = UDim2.fromOffset(310, 36)
     btn.BackgroundColor3 = C.accent
     btn.Text = "Valider"
     btn.TextColor3 = C.bg
@@ -910,30 +1312,84 @@ local function showKeyScreen(onSuccess)
     btn.TextSize = 13
     btn.BorderSizePixel = 0
     btn.AutoButtonColor = false
+    btn.ZIndex = 52
     btn.Parent = box
     corner(btn, 8)
+
+    -- Bouton Discord (petit, sous le valider pour obtenir une clé)
+    local getKey = Instance.new("TextButton")
+    getKey.BackgroundTransparency = 1
+    getKey.AnchorPoint = Vector2.new(0.5, 0)
+    getKey.Position = UDim2.new(0.5, 0, 0, 244)
+    getKey.Size = UDim2.fromOffset(310, 14)
+    getKey.Text = "Obtenir une clé sur Discord"
+    getKey.TextColor3 = C.dim
+    getKey.Font = Enum.Font.Gotham
+    getKey.TextSize = 10
+    getKey.AutoButtonColor = false
+    getKey.ZIndex = 52
+    getKey.Parent = box
+
+    getKey.MouseEnter:Connect(function() tween(getKey, TI_FAST, { TextColor3 = C.text }) end)
+    getKey.MouseLeave:Connect(function() tween(getKey, TI_FAST, { TextColor3 = C.dim }) end)
+    getKey.MouseButton1Click:Connect(function()
+        pcall(function() setclipboard(DISCORD) end)
+        getKey.Text = "Lien copié !"
+        task.delay(1.5, function() if getKey and getKey.Parent then getKey.Text = "Obtenir une clé sur Discord" end end)
+    end)
 
     btn.MouseEnter:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.text }) end)
     btn.MouseLeave:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.accent }) end)
 
-    -- Intro de la fenêtre key
+    -- Intro de la fenêtre
     box.Size = UDim2.fromOffset(0, 0)
     box.BackgroundTransparency = 1
-    tween(box, TI_SLOW, { Size = UDim2.fromOffset(360, 240), BackgroundTransparency = 0 })
+    tween(box, TI_SLOW, { Size = UDim2.fromOffset(380, 280), BackgroundTransparency = 0 })
+
+    local function closeDialog()
+        tween(box, TI_MED, { Size = UDim2.fromOffset(380, 0), BackgroundTransparency = 1 })
+        if overlay then tween(overlay, TI_MED, { BackgroundTransparency = 1 }) end
+        task.wait(0.25)
+        if overlay then overlay:Destroy() else box:Destroy() end
+    end
+
+    -- Bouton X (fermer, uniquement en modal)
+    if not standalone then
+        local xBtn = Instance.new("TextButton")
+        xBtn.Position = UDim2.new(1, -34, 0, 10)
+        xBtn.Size = UDim2.fromOffset(24, 24)
+        xBtn.BackgroundTransparency = 1
+        xBtn.Text = "X"
+        xBtn.TextColor3 = C.dim
+        xBtn.Font = Enum.Font.GothamBold
+        xBtn.TextSize = 12
+        xBtn.AutoButtonColor = false
+        xBtn.ZIndex = 53
+        xBtn.Parent = box
+        xBtn.MouseEnter:Connect(function() tween(xBtn, TI_FAST, { TextColor3 = C.red }) end)
+        xBtn.MouseLeave:Connect(function() tween(xBtn, TI_FAST, { TextColor3 = C.dim }) end)
+        xBtn.MouseButton1Click:Connect(function()
+            task.spawn(closeDialog)
+            if onSuccess then onSuccess(nil) end
+        end)
+    end
 
     local validating = false
     local function validate()
         if validating then return end
         validating = true
-        if keyBox.Text == KEY then
-            keySaved = true
+        local result, err = validateKey(keyBox.Text)
+        if result then
+            grantAccess(keyBox.Text, result.scope, result.duration, result.expires_at)
+            local dLabel = (DURATIONS[result.duration] or {}).label or result.duration
+            local scopeLabel = result.scope == "global" and "Hub complet" or result.scope
+            resultLbl.Text = scopeLabel .. "  ·  " .. dLabel
+            resultLbl.TextColor3 = C.green
             btn.Text = "Accès accordé"
             tween(btn, TI_FAST, { BackgroundColor3 = C.green })
-            task.wait(0.4)
-            tween(box, TI_MED, { Size = UDim2.fromOffset(360, 0), BackgroundTransparency = 1 })
-            task.wait(0.25)
-            box:Destroy()
-            if onSuccess then onSuccess() end
+            task.wait(0.9)
+            task.spawn(closeDialog)
+            if onSuccess then onSuccess(result) end
         else
             local orig = keyIn.Position
             for i = 1, 4 do
@@ -942,18 +1398,26 @@ local function showKeyScreen(onSuccess)
             end
             keyIn.Position = orig
             tween(kiStroke, TI_FAST, { Color = C.red, Transparency = 0 })
+            resultLbl.Text = err or "Clé invalide"
+            resultLbl.TextColor3 = C.red
             btn.Text = "Clé incorrecte"
             tween(btn, TI_FAST, { BackgroundColor3 = C.red, TextColor3 = C.text })
-            task.wait(1.2)
+            task.wait(1.3)
             btn.Text = "Valider"
             tween(btn, TI_FAST, { BackgroundColor3 = C.accent, TextColor3 = C.bg })
             tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+            resultLbl.Text = ""
             validating = false
         end
     end
 
     btn.MouseButton1Click:Connect(validate)
     keyBox.FocusLost:Connect(function(enter) if enter then validate() end end)
+end
+
+-- Compat ancien nom
+function showKeyScreen(onSuccess)
+    showKeyDialog({ standalone = true }, onSuccess)
 end
 
 -- ═══════════════ SPLASH / LOADING ═══════════════
@@ -1069,9 +1533,21 @@ local function showSplash(onDone)
     if onDone then onDone() end
 end
 
+-- Clic sur "+" ouvre le dialog d'ajout de clé
+addKeyBtn.MouseButton1Click:Connect(function()
+    showKeyDialog({
+        title = "Ajouter une clé",
+        sub   = "Clé globale ou clé d'un jeu spécifique",
+    }, function()
+        refreshAllLocks()
+        render()
+    end)
+end)
+
 -- ═══════════════ APPARITION DU HUB ═══════════════
 local function revealHub()
     if tabButtons["Tous"] then tabButtons["Tous"](true) end
+    refreshAllLocks()
     main.Visible = true
     main.Size = UDim2.fromOffset(0, 0)
     main.BackgroundTransparency = 1
@@ -1085,9 +1561,9 @@ main.Visible = false
 
 task.spawn(function()
     showSplash(function()
-        if not keySaved then
-            showKeyScreen(function()
-                revealHub()
+        if not hasAny() then
+            showKeyScreen(function(res)
+                if res then revealHub() else revealHub() end
             end)
         else
             revealHub()
