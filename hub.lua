@@ -2384,7 +2384,7 @@ function showEspSettings()
     local box = Instance.new("Frame")
     box.AnchorPoint = Vector2.new(0.5, 0.5)
     box.Position = UDim2.fromScale(0.5, 0.5)
-    box.Size = UDim2.fromOffset(420, 460)
+    box.Size = UDim2.fromOffset(450, 500)
     box.BackgroundColor3 = C.bg
     box.BorderSizePixel = 0
     box.ZIndex = 61
@@ -2547,50 +2547,75 @@ function showEspSettings()
     end
 
     -- ── Couleur (swatches) ──
+    -- Label en HAUT de la row (pas centré) sinon il passe derrière les pastilles.
     local function colorRow(label, key)
-        local f = rowFrame(56)
-        rowLabel(f, label)
+        local f = rowFrame(66)
+
+        local l = Instance.new("TextLabel")
+        l.BackgroundTransparency = 1
+        l.Position = UDim2.new(0, 12, 0, 8)
+        l.Size = UDim2.new(1, -24, 0, 16)
+        l.Text = label
+        l.TextColor3 = C.text
+        l.Font = Enum.Font.GothamSemibold
+        l.TextSize = 12
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.ZIndex = 63
+        l.Parent = f
+
+        -- Aperçu de la couleur courante, à droite du label
+        local preview = Instance.new("Frame")
+        preview.AnchorPoint = Vector2.new(1, 0)
+        preview.Position = UDim2.new(1, -12, 0, 8)
+        preview.Size = UDim2.fromOffset(28, 16)
+        preview.BorderSizePixel = 0
+        preview.ZIndex = 63
+        preview.Parent = f
+        corner(preview, 4)
+        stroke(preview, C.border, 1, 0.3)
+        local cur0 = CFG[key] or {255,255,255}
+        preview.BackgroundColor3 = Color3.fromRGB(cur0[1], cur0[2], cur0[3])
+
         local holder = Instance.new("Frame")
-        holder.Position = UDim2.new(0, 12, 0, 28)
-        holder.Size = UDim2.new(1, -24, 0, 20)
+        holder.Position = UDim2.new(0, 12, 0, 32)
+        holder.Size = UDim2.new(1, -24, 0, 26)
         holder.BackgroundTransparency = 1
         holder.ZIndex = 63
         holder.Parent = f
         local lay = Instance.new("UIListLayout")
         lay.FillDirection = Enum.FillDirection.Horizontal
-        lay.Padding = UDim.new(0, 6)
+        lay.VerticalAlignment = Enum.VerticalAlignment.Center
+        lay.Padding = UDim.new(0, 7)
         lay.Parent = holder
-        local sel
-        local function markSelected(sw, rgb)
-            if sel then sel.Size = UDim2.fromOffset(20, 20) end
-            sel = sw
-            sw.Size = UDim2.fromOffset(20, 20)
+
+        local strokes = {}
+        local function selectSwatch(rgb, st)
+            CFG[key] = { rgb[1], rgb[2], rgb[3] }
+            preview.BackgroundColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+            for _, s in ipairs(strokes) do
+                s.Color = C.border; s.Transparency = 0.4; s.Thickness = 1
+            end
+            st.Color = C.accent; st.Transparency = 0; st.Thickness = 2
         end
+
         for _, rgb in ipairs(SWATCHES) do
             local sw = Instance.new("TextButton")
-            sw.Size = UDim2.fromOffset(20, 20)
+            sw.Size = UDim2.fromOffset(24, 24)
             sw.BackgroundColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
             sw.Text = ""
             sw.AutoButtonColor = false
             sw.BorderSizePixel = 0
             sw.ZIndex = 63
             sw.Parent = holder
-            corner(sw, 4)
-            local st = stroke(sw, C.border, 1, 0.3)
+            corner(sw, 5)
+            local st = stroke(sw, C.border, 1, 0.4)
+            strokes[#strokes+1] = st
+
             local cur = CFG[key]
             if cur and cur[1] == rgb[1] and cur[2] == rgb[2] and cur[3] == rgb[3] then
                 st.Color = C.accent; st.Transparency = 0; st.Thickness = 2
             end
-            sw.MouseButton1Click:Connect(function()
-                CFG[key] = { rgb[1], rgb[2], rgb[3] }
-                for _, other in ipairs(holder:GetChildren()) do
-                    if other:IsA("TextButton") then
-                        local os = other:FindFirstChildOfClass("UIStroke")
-                        if os then os.Color = C.border; os.Transparency = 0.3; os.Thickness = 1 end
-                    end
-                end
-                st.Color = C.accent; st.Transparency = 0; st.Thickness = 2
-            end)
+            sw.MouseButton1Click:Connect(function() selectSwatch(rgb, st) end)
         end
     end
 
@@ -2622,7 +2647,7 @@ function showEspSettings()
     colorRow("Tracer", "colTracer")
 
     local function closeDlg()
-        tween(box, TI_MED, { Size = UDim2.fromOffset(420, 0), BackgroundTransparency = 1 })
+        tween(box, TI_MED, { Size = UDim2.fromOffset(450, 0), BackgroundTransparency = 1 })
         tween(overlay, TI_MED, { BackgroundTransparency = 1 })
         task.wait(0.25)
         overlay:Destroy()
@@ -2632,7 +2657,7 @@ function showEspSettings()
 
     box.Size = UDim2.fromOffset(0, 0)
     box.BackgroundTransparency = 1
-    tween(box, TI_SLOW, { Size = UDim2.fromOffset(420, 460), BackgroundTransparency = 0 })
+    tween(box, TI_SLOW, { Size = UDim2.fromOffset(450, 500), BackgroundTransparency = 0 })
 end
 
 -- ═══════════════ SPLASH / LOADING ═══════════════
