@@ -299,13 +299,14 @@ local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection
 local TI_SLOW = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 -- ═══════════════ GAMES + SCRIPTS ═══════════════
+-- `pattern` : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
 local GAMES = {
-    { name = "Tous",        icon = "*", scripts = {} },
-    { name = "Blox Fruits", icon = "B", scripts = {
+    { name = "Tous",        pattern = {{1,1},{1,1}}, scripts = {} },
+    { name = "Blox Fruits", pattern = {{1,0},{1,1}}, scripts = {
         { name = "Auto Farm",   desc = "Farm auto de mobs",    url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua" },
         { name = "ESP Players", desc = "Voir les joueurs",     url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua" },
     }},
-    { name = "MM2",         icon = "M", scripts = {
+    { name = "MM2",         pattern = {{1,1},{0,1}}, scripts = {
         { name = "Auto Win",    desc = "Gagner automatiquement", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua" },
     }},
 }
@@ -355,6 +356,208 @@ local function padding(parent, px)
     p.PaddingRight  = UDim.new(0, px)
     p.Parent = parent
     return p
+end
+
+-- ═══════════════ ICÔNES DESSINÉES ═══════════════
+-- Chaque fonction crée l'icône dans un conteneur `parent` (size recommandé 20x20),
+-- centrée. Retourne le conteneur pour pouvoir changer la couleur globale.
+local function iconKey(parent, color)
+    color = color or Color3.fromRGB(235, 235, 245)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(18, 18)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+
+    -- Anneau (tête de clé)
+    local ring = Instance.new("Frame")
+    ring.Position = UDim2.new(0, 0, 0.5, -4)
+    ring.Size = UDim2.fromOffset(8, 8)
+    ring.BackgroundColor3 = color
+    ring.BorderSizePixel = 0
+    ring.Parent = c
+    local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(1, 0); rc.Parent = ring
+    local hole = Instance.new("Frame")
+    hole.AnchorPoint = Vector2.new(0.5, 0.5)
+    hole.Position = UDim2.fromScale(0.5, 0.5)
+    hole.Size = UDim2.fromOffset(3, 3)
+    hole.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    hole.BackgroundTransparency = 1  -- montre le fond du parent
+    hole.BorderSizePixel = 0
+    hole.Parent = ring
+    local hc = Instance.new("UICorner"); hc.CornerRadius = UDim.new(1, 0); hc.Parent = hole
+    -- Masque le centre en superposant un cercle couleur parent
+    local mask = Instance.new("Frame")
+    mask.AnchorPoint = Vector2.new(0.5, 0.5)
+    mask.Position = UDim2.fromScale(0.5, 0.5)
+    mask.Size = UDim2.fromOffset(3, 3)
+    mask.BackgroundColor3 = parent.BackgroundColor3 or Color3.fromRGB(18,18,22)
+    mask.BorderSizePixel = 0
+    mask.Parent = ring
+    local mc = Instance.new("UICorner"); mc.CornerRadius = UDim.new(1, 0); mc.Parent = mask
+
+    -- Tige
+    local shaft = Instance.new("Frame")
+    shaft.Position = UDim2.new(0, 8, 0.5, -2)
+    shaft.Size = UDim2.fromOffset(10, 2)
+    shaft.BackgroundColor3 = color
+    shaft.BorderSizePixel = 0
+    shaft.Parent = c
+    -- Encoche
+    local tooth = Instance.new("Frame")
+    tooth.Position = UDim2.new(0, 14, 0.5, 0)
+    tooth.Size = UDim2.fromOffset(2, 4)
+    tooth.BackgroundColor3 = color
+    tooth.BorderSizePixel = 0
+    tooth.Parent = c
+    return c
+end
+
+local function iconLock(parent, color)
+    color = color or Color3.fromRGB(120, 120, 135)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(14, 14)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+
+    -- Corps (rectangle bas)
+    local body = Instance.new("Frame")
+    body.Position = UDim2.new(0, 0, 0, 6)
+    body.Size = UDim2.fromOffset(14, 8)
+    body.BackgroundColor3 = color
+    body.BorderSizePixel = 0
+    body.Parent = c
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 2); bc.Parent = body
+
+    -- Arc (anse)
+    local arcL = Instance.new("Frame")
+    arcL.Position = UDim2.new(0, 2, 0, 0)
+    arcL.Size = UDim2.fromOffset(2, 6)
+    arcL.BackgroundColor3 = color
+    arcL.BorderSizePixel = 0
+    arcL.Parent = c
+    local arcR = Instance.new("Frame")
+    arcR.Position = UDim2.new(0, 10, 0, 0)
+    arcR.Size = UDim2.fromOffset(2, 6)
+    arcR.BackgroundColor3 = color
+    arcR.BorderSizePixel = 0
+    arcR.Parent = c
+    local arcT = Instance.new("Frame")
+    arcT.Position = UDim2.new(0, 2, 0, 0)
+    arcT.Size = UDim2.fromOffset(10, 2)
+    arcT.BackgroundColor3 = color
+    arcT.BorderSizePixel = 0
+    arcT.Parent = c
+    return c
+end
+
+local function iconDiscord(parent, color)
+    color = color or Color3.fromRGB(235, 235, 245)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(20, 16)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+
+    -- Corps du logo (forme bombée simplifiée)
+    local body = Instance.new("Frame")
+    body.AnchorPoint = Vector2.new(0.5, 0.5)
+    body.Position = UDim2.fromScale(0.5, 0.5)
+    body.Size = UDim2.fromOffset(18, 13)
+    body.BackgroundColor3 = color
+    body.BorderSizePixel = 0
+    body.Parent = c
+    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 4); bc.Parent = body
+
+    -- 2 yeux (noirs/fond)
+    local eyeColor = Color3.fromRGB(14, 14, 18)
+    local eyeL = Instance.new("Frame")
+    eyeL.Position = UDim2.new(0.5, -5, 0.5, -1)
+    eyeL.AnchorPoint = Vector2.new(0.5, 0.5)
+    eyeL.Size = UDim2.fromOffset(3, 4)
+    eyeL.BackgroundColor3 = eyeColor
+    eyeL.BorderSizePixel = 0
+    eyeL.Parent = c
+    local ecL = Instance.new("UICorner"); ecL.CornerRadius = UDim.new(1, 0); ecL.Parent = eyeL
+
+    local eyeR = Instance.new("Frame")
+    eyeR.Position = UDim2.new(0.5, 3, 0.5, -1)
+    eyeR.AnchorPoint = Vector2.new(0.5, 0.5)
+    eyeR.Size = UDim2.fromOffset(3, 4)
+    eyeR.BackgroundColor3 = eyeColor
+    eyeR.BorderSizePixel = 0
+    eyeR.Parent = c
+    local ecR = Instance.new("UICorner"); ecR.CornerRadius = UDim.new(1, 0); ecR.Parent = eyeR
+
+    -- Petites "cornes" bas (tentacules du logo)
+    local hornL = Instance.new("Frame")
+    hornL.Position = UDim2.new(0, 2, 1, -3)
+    hornL.Size = UDim2.fromOffset(3, 3)
+    hornL.BackgroundColor3 = color
+    hornL.BorderSizePixel = 0
+    hornL.Parent = c
+    local hornR = Instance.new("Frame")
+    hornR.Position = UDim2.new(1, -5, 1, -3)
+    hornR.Size = UDim2.fromOffset(3, 3)
+    hornR.BackgroundColor3 = color
+    hornR.BorderSizePixel = 0
+    hornR.Parent = c
+    return c
+end
+
+local function iconPlus(parent, color)
+    color = color or Color3.fromRGB(235, 235, 245)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(14, 14)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+    local h = Instance.new("Frame")
+    h.AnchorPoint = Vector2.new(0.5, 0.5)
+    h.Position = UDim2.fromScale(0.5, 0.5)
+    h.Size = UDim2.fromOffset(14, 2)
+    h.BackgroundColor3 = color
+    h.BorderSizePixel = 0
+    h.Parent = c
+    local v = Instance.new("Frame")
+    v.AnchorPoint = Vector2.new(0.5, 0.5)
+    v.Position = UDim2.fromScale(0.5, 0.5)
+    v.Size = UDim2.fromOffset(2, 14)
+    v.BackgroundColor3 = color
+    v.BorderSizePixel = 0
+    v.Parent = c
+    return c
+end
+
+local function iconGame(parent, color, pattern)
+    -- Petit 2x2 cube (indifférencié par défaut) ou motif pattern (2x2 bool)
+    color = color or Color3.fromRGB(235, 235, 245)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(12, 12)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+    pattern = pattern or { {1,1}, {1,1} }
+    for y = 1, 2 do
+        for x = 1, 2 do
+            if pattern[y][x] == 1 then
+                local p = Instance.new("Frame")
+                p.Position = UDim2.new(0, (x-1)*6, 0, (y-1)*6)
+                p.Size = UDim2.fromOffset(5, 5)
+                p.BackgroundColor3 = color
+                p.BorderSizePixel = 0
+                p.Parent = c
+                local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 1); pc.Parent = p
+            end
+        end
+    end
+    return c
 end
 
 -- ═══════════════ GUI ROOT ═══════════════
@@ -577,15 +780,13 @@ myKeysBtn.Parent = sidebar
 corner(myKeysBtn, 8)
 local myKeysStroke = stroke(myKeysBtn, C.border, 1, 0.4)
 
-local myKeysIc = Instance.new("TextLabel")
-myKeysIc.BackgroundTransparency = 1
-myKeysIc.Position = UDim2.new(0, 12, 0, 0)
-myKeysIc.Size = UDim2.new(0, 20, 1, 0)
-myKeysIc.Text = "K"
-myKeysIc.TextColor3 = C.accent
-myKeysIc.Font = Enum.Font.GothamBold
-myKeysIc.TextSize = 12
-myKeysIc.Parent = myKeysBtn
+local myKeysIcBox = Instance.new("Frame")
+myKeysIcBox.BackgroundColor3 = myKeysBtn.BackgroundColor3
+myKeysIcBox.BackgroundTransparency = 1
+myKeysIcBox.Position = UDim2.new(0, 8, 0, 0)
+myKeysIcBox.Size = UDim2.new(0, 28, 1, 0)
+myKeysIcBox.Parent = myKeysBtn
+iconKey(myKeysIcBox, C.accent)
 
 local myKeysLbl = Instance.new("TextLabel")
 myKeysLbl.BackgroundTransparency = 1
@@ -621,15 +822,12 @@ addKeyBtn.Parent = sidebar
 corner(addKeyBtn, 8)
 local addKeyStroke = stroke(addKeyBtn, C.border, 1, 0.4)
 
-local addPlus = Instance.new("TextLabel")
-addPlus.BackgroundTransparency = 1
-addPlus.Position = UDim2.new(0, 12, 0, 0)
-addPlus.Size = UDim2.new(0, 20, 1, 0)
-addPlus.Text = "+"
-addPlus.TextColor3 = C.accent
-addPlus.Font = Enum.Font.GothamBold
-addPlus.TextSize = 16
-addPlus.Parent = addKeyBtn
+local addPlusBox = Instance.new("Frame")
+addPlusBox.BackgroundTransparency = 1
+addPlusBox.Position = UDim2.new(0, 8, 0, 0)
+addPlusBox.Size = UDim2.new(0, 28, 1, 0)
+addPlusBox.Parent = addKeyBtn
+iconPlus(addPlusBox, C.accent)
 
 local addLbl = Instance.new("TextLabel")
 addLbl.BackgroundTransparency = 1
@@ -668,15 +866,12 @@ discordBtn.Size = UDim2.new(1, 0, 1, 0)
 discordBtn.Text = ""
 discordBtn.Parent = sbFooter
 
-local dcIcon = Instance.new("TextLabel")
-dcIcon.BackgroundTransparency = 1
-dcIcon.Position = UDim2.new(0, 12, 0, 0)
-dcIcon.Size = UDim2.new(0, 20, 1, 0)
-dcIcon.Text = "DC"
-dcIcon.TextColor3 = C.accent
-dcIcon.Font = Enum.Font.GothamBold
-dcIcon.TextSize = 11
-dcIcon.Parent = discordBtn
+local dcIconBox = Instance.new("Frame")
+dcIconBox.BackgroundTransparency = 1
+dcIconBox.Position = UDim2.new(0, 8, 0, 0)
+dcIconBox.Size = UDim2.new(0, 28, 1, 0)
+dcIconBox.Parent = discordBtn
+iconDiscord(dcIconBox, Color3.fromRGB(135, 145, 240))  -- violet Discord
 
 local dcLbl = Instance.new("TextLabel")
 dcLbl.BackgroundTransparency = 1
@@ -890,6 +1085,26 @@ reIconIn.BorderSizePixel = 0
 reIconIn.Parent = reIcon
 corner(reIconIn, 2)
 
+-- Dégradé violet → rose animé sur le cube du bouton rouvrir
+local reGradient = Instance.new("UIGradient")
+reGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(160,  80, 255)),
+    ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 100, 200)),
+    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(160,  80, 255)),
+})
+reGradient.Rotation = 0
+reGradient.Parent = reIcon
+task.spawn(function()
+    while reIcon.Parent do
+        local t = TweenService:Create(reGradient,
+            TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
+            { Rotation = 360 })
+        reGradient.Rotation = 0
+        t:Play()
+        t.Completed:Wait()
+    end
+end)
+
 reopen.MouseEnter:Connect(function()
     tween(reopen, TI_FAST, { BackgroundColor3 = C.cardHov, Size = UDim2.fromOffset(52, 52) })
     tween(reStroke, TI_FAST, { Transparency = 0 })
@@ -902,14 +1117,15 @@ end)
 -- Drag du bouton rouvrir
 do
     local dragging2, dragStart2, startPos2 = false, nil, nil
-    local didDrag = false
+    reopen:SetAttribute("_didDrag", false)
+
     reopen.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
             dragging2 = true
-            didDrag = false
             dragStart2 = input.Position
             startPos2 = reopen.Position
+            reopen:SetAttribute("_didDrag", false)
         end
     end)
     reopen.InputEnded:Connect(function(input)
@@ -922,16 +1138,13 @@ do
         if dragging2 and (input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch) then
             local d = input.Position - dragStart2
-            if d.Magnitude > 4 then didDrag = true end
+            if d.Magnitude > 4 then reopen:SetAttribute("_didDrag", true) end
             reopen.Position = UDim2.new(
                 startPos2.X.Scale, startPos2.X.Offset + d.X,
                 startPos2.Y.Scale, startPos2.Y.Offset + d.Y
             )
         end
     end)
-    -- Flag utilisé plus bas pour ignorer le click si on vient de drag
-    reopen:SetAttribute("_didDrag", false)
-    UserInputService.InputChanged:Connect(function() reopen:SetAttribute("_didDrag", didDrag) end)
 end
 
 -- ═══════════════ ÉTAT ═══════════════
@@ -1236,15 +1449,12 @@ local function makeTab(gameData, index)
     indicator.Parent = tab
     corner(indicator, 1)
 
-    local ic = Instance.new("TextLabel")
+    local ic = Instance.new("Frame")
     ic.BackgroundTransparency = 1
-    ic.Position = UDim2.new(0, 12, 0, 0)
-    ic.Size = UDim2.new(0, 18, 1, 0)
-    ic.Text = gameData.icon or "·"
-    ic.TextColor3 = C.dim
-    ic.Font = Enum.Font.GothamBold
-    ic.TextSize = 12
+    ic.Position = UDim2.new(0, 10, 0, 0)
+    ic.Size = UDim2.new(0, 22, 1, 0)
     ic.Parent = tab
+    local icInner = iconGame(ic, C.dim, gameData.pattern or {{1,1},{1,1}})
 
     local lbl = Instance.new("TextLabel")
     lbl.BackgroundTransparency = 1
@@ -1258,28 +1468,32 @@ local function makeTab(gameData, index)
     lbl.Parent = tab
 
     -- Lock icon à droite (visible si pas d'accès au jeu)
-    local lock = Instance.new("TextLabel")
+    local lock = Instance.new("Frame")
     lock.AnchorPoint = Vector2.new(1, 0.5)
     lock.Position = UDim2.new(1, -10, 0.5, 0)
     lock.Size = UDim2.fromOffset(16, 16)
     lock.BackgroundTransparency = 1
-    lock.Text = "L"
-    lock.TextColor3 = C.dim2
-    lock.Font = Enum.Font.GothamBold
-    lock.TextSize = 10
     lock.Visible = false
     lock.Parent = tab
+    iconLock(lock, C.dim2)
 
+    local function setIconColor(col)
+        for _, child in ipairs(icInner:GetChildren()) do
+            if child:IsA("Frame") then
+                tween(child, TI_FAST, { BackgroundColor3 = col })
+            end
+        end
+    end
     local function setActive(active)
         if active then
             tween(tab, TI_FAST, { BackgroundTransparency = 0, BackgroundColor3 = C.panel })
             tween(indicator, TI_FAST, { BackgroundTransparency = 0 })
-            tween(ic, TI_FAST, { TextColor3 = C.accent })
+            setIconColor(C.accent)
             tween(lbl, TI_FAST, { TextColor3 = C.text })
         else
             tween(tab, TI_FAST, { BackgroundTransparency = 1 })
             tween(indicator, TI_FAST, { BackgroundTransparency = 1 })
-            tween(ic, TI_FAST, { TextColor3 = C.dim })
+            setIconColor(C.dim)
             tween(lbl, TI_FAST, { TextColor3 = C.dim })
         end
     end
