@@ -375,7 +375,7 @@ local GAMES = {
         { name = "Auto Win",    desc = "Gagner automatiquement", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua" },
     }},
     { name = "Rob Rush",    pattern = {{0,1},{1,1}}, placeIds = { --[[ mets le PlaceId de Rob Rush ici ]] }, scripts = {
-        { name = "Player ESP", desc = "Voir les joueurs à travers les murs", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/robrush_esp.lua" },
+        { name = "Player ESP", desc = "Voir les joueurs à travers les murs", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/robrush_esp.lua", settings = "esp" },
     }},
 }
 
@@ -406,7 +406,7 @@ end
 -- ═══════════════ FORWARD DECLARATIONS ═══════════════
 -- Déclarées ici pour être accessibles dans tous les handlers plus bas
 -- (sidebar, cards, dialogs). Les vraies définitions sont dans la 2e moitié du fichier.
-local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog
+local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog, showEspSettings
 
 -- ═══════════════ HELPERS ═══════════════
 local function tween(obj, info, props)
@@ -1360,7 +1360,7 @@ local tabButtons  = {}
 
 
 -- ═══════════════ CARD SCRIPT ═══════════════
-local function addScriptCard(name, desc, gameName, url, index)
+local function addScriptCard(name, desc, gameName, url, index, settingsType)
     local card = Instance.new("Frame")
     card.Size = UDim2.new(1, -4, 0, 62)
     card.BackgroundColor3 = C.card
@@ -1444,6 +1444,58 @@ local function addScriptCard(name, desc, gameName, url, index)
     runBtn.MouseLeave:Connect(function()
         tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
     end)
+
+    -- Bouton réglages (engrenage) si le script en a
+    if settingsType then
+        runBtn.Position = UDim2.new(1, -52, 0.5, 0)
+        runBtn.Size = UDim2.fromOffset(84, 34)
+        nameLbl.Size = UDim2.new(1, -200, 0, 18)
+        subLbl.Size  = UDim2.new(1, -200, 0, 16)
+
+        local gear = Instance.new("TextButton")
+        gear.AnchorPoint = Vector2.new(1, 0.5)
+        gear.Position = UDim2.new(1, -12, 0.5, 0)
+        gear.Size = UDim2.fromOffset(34, 34)
+        gear.BackgroundColor3 = C.panel2
+        gear.Text = ""
+        gear.AutoButtonColor = false
+        gear.BorderSizePixel = 0
+        gear.ZIndex = 2
+        gear.Parent = card
+        corner(gear, 6)
+
+        -- icône engrenage dessinée (anneau + dents + centre)
+        local gRing = Instance.new("Frame")
+        gRing.AnchorPoint = Vector2.new(0.5, 0.5)
+        gRing.Position = UDim2.fromScale(0.5, 0.5)
+        gRing.Size = UDim2.fromOffset(16, 16)
+        gRing.BackgroundColor3 = C.dim
+        gRing.BorderSizePixel = 0
+        gRing.ZIndex = 2
+        gRing.Parent = gear
+        local grc = Instance.new("UICorner"); grc.CornerRadius = UDim.new(1, 0); grc.Parent = gRing
+        local gHole = Instance.new("Frame")
+        gHole.AnchorPoint = Vector2.new(0.5, 0.5)
+        gHole.Position = UDim2.fromScale(0.5, 0.5)
+        gHole.Size = UDim2.fromOffset(6, 6)
+        gHole.BackgroundColor3 = C.panel2
+        gHole.BorderSizePixel = 0
+        gHole.ZIndex = 2
+        gHole.Parent = gRing
+        local ghc = Instance.new("UICorner"); ghc.CornerRadius = UDim.new(1, 0); ghc.Parent = gHole
+
+        gear.MouseEnter:Connect(function()
+            tween(gear, TI_FAST, { BackgroundColor3 = C.cardHov })
+            tween(gRing, TI_FAST, { BackgroundColor3 = C.accent })
+        end)
+        gear.MouseLeave:Connect(function()
+            tween(gear, TI_FAST, { BackgroundColor3 = C.panel2 })
+            tween(gRing, TI_FAST, { BackgroundColor3 = C.dim })
+        end)
+        gear.MouseButton1Click:Connect(function()
+            if settingsType == "esp" then showEspSettings() end
+        end)
+    end
 
     -- Hover sur card (via un TextButton transparent qui capte MouseEnter/Leave)
     local hoverDetector = Instance.new("TextButton")
@@ -1534,7 +1586,7 @@ function render()
                 for _, s in ipairs(gameData.scripts) do
                     if q == "" or string.find(string.lower(s.name), q, 1, true)
                     or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
-                        addScriptCard(s.name, s.desc, gameData.name, s.url, count)
+                        addScriptCard(s.name, s.desc, gameData.name, s.url, count, s.settings)
                         count = count + 1
                     end
                 end
@@ -2290,6 +2342,297 @@ function showMyKeysDialog()
     box.Size = UDim2.fromOffset(0, 0)
     box.BackgroundTransparency = 1
     tween(box, TI_SLOW, { Size = UDim2.fromOffset(440, 380), BackgroundTransparency = 0 })
+end
+
+-- ═══════════════ RÉGLAGES ESP ═══════════════
+local ESP_DEFAULTS = {
+    enabled = true, boxType = "full", boxFill = false, skeleton = false, headCircle = false,
+    name = true, distance = true, healthBar = true, tracer = false, tracerOrigin = "bottom",
+    teamCheck = false, maxDistance = 1000, rainbow = false, textSize = 13,
+    colEnemy = {235,90,100}, colTeam = {90,200,130}, colName = {240,240,245},
+    colDistance = {170,170,185}, colSkeleton = {235,235,245}, colTracer = {235,90,100},
+    colHead = {235,235,245}, healthHigh = {90,210,130}, healthLow = {220,90,100},
+}
+
+local SWATCHES = {
+    {235,90,100}, {235,150,90}, {235,215,90}, {120,220,120}, {90,200,180},
+    {90,160,235}, {150,120,235}, {220,110,210}, {240,240,245}, {120,120,135},
+}
+
+local function getEspCfg()
+    local g = (getgenv and getgenv()) or _G
+    g.PrismESPConfig = g.PrismESPConfig or {}
+    for k, v in pairs(ESP_DEFAULTS) do
+        if g.PrismESPConfig[k] == nil then g.PrismESPConfig[k] = v end
+    end
+    return g.PrismESPConfig
+end
+
+function showEspSettings()
+    local CFG = getEspCfg()
+
+    local overlay = Instance.new("TextButton")
+    overlay.Size = UDim2.fromScale(1, 1)
+    overlay.BackgroundColor3 = Color3.new(0,0,0)
+    overlay.BackgroundTransparency = 1
+    overlay.AutoButtonColor = false
+    overlay.Text = ""
+    overlay.ZIndex = 60
+    overlay.Parent = gui
+    tween(overlay, TI_MED, { BackgroundTransparency = 0.5 })
+
+    local box = Instance.new("Frame")
+    box.AnchorPoint = Vector2.new(0.5, 0.5)
+    box.Position = UDim2.fromScale(0.5, 0.5)
+    box.Size = UDim2.fromOffset(420, 460)
+    box.BackgroundColor3 = C.bg
+    box.BorderSizePixel = 0
+    box.ZIndex = 61
+    box.Parent = overlay
+    corner(box, 12)
+    stroke(box, C.border, 1, 0.2)
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.Position = UDim2.new(0, 20, 0, 16)
+    title.Size = UDim2.new(1, -60, 0, 22)
+    title.Text = "Réglages ESP"
+    title.TextColor3 = C.text
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 16
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.ZIndex = 62
+    title.Parent = box
+
+    local xBtn = Instance.new("TextButton")
+    xBtn.AnchorPoint = Vector2.new(1, 0)
+    xBtn.Position = UDim2.new(1, -14, 0, 14)
+    xBtn.Size = UDim2.fromOffset(26, 26)
+    xBtn.BackgroundColor3 = C.panel
+    xBtn.Text = "X"
+    xBtn.TextColor3 = C.dim
+    xBtn.Font = Enum.Font.GothamBold
+    xBtn.TextSize = 11
+    xBtn.BorderSizePixel = 0
+    xBtn.AutoButtonColor = false
+    xBtn.ZIndex = 63
+    xBtn.Parent = box
+    corner(xBtn, 6)
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Position = UDim2.new(0, 16, 0, 54)
+    scroll.Size = UDim2.new(1, -32, 1, -70)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 3
+    scroll.ScrollBarImageColor3 = C.border
+    scroll.CanvasSize = UDim2.new()
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ZIndex = 62
+    scroll.Parent = box
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 6)
+    layout.Parent = scroll
+
+    local order = 0
+    local function rowFrame(hgt)
+        order = order + 1
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(1, -4, 0, hgt or 34)
+        f.BackgroundColor3 = C.card
+        f.BorderSizePixel = 0
+        f.LayoutOrder = order
+        f.ZIndex = 62
+        f.Parent = scroll
+        corner(f, 6)
+        return f
+    end
+    local function rowLabel(parent, text)
+        local l = Instance.new("TextLabel")
+        l.BackgroundTransparency = 1
+        l.Position = UDim2.new(0, 12, 0, 0)
+        l.Size = UDim2.new(0.5, -12, 1, 0)
+        l.Text = text
+        l.TextColor3 = C.text
+        l.Font = Enum.Font.GothamSemibold
+        l.TextSize = 12
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.ZIndex = 63
+        l.Parent = parent
+        return l
+    end
+
+    -- ── Section header ──
+    local function sectionHeader(text)
+        local f = rowFrame(22)
+        f.BackgroundTransparency = 1
+        local l = Instance.new("TextLabel")
+        l.BackgroundTransparency = 1
+        l.Position = UDim2.new(0, 4, 0, 0)
+        l.Size = UDim2.new(1, -8, 1, 0)
+        l.Text = text
+        l.TextColor3 = C.dim
+        l.Font = Enum.Font.GothamBold
+        l.TextSize = 10
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.ZIndex = 63
+        l.Parent = f
+    end
+
+    -- ── Toggle (switch) ──
+    local function toggleRow(label, key)
+        local f = rowFrame(34)
+        rowLabel(f, label)
+        local sw = Instance.new("TextButton")
+        sw.AnchorPoint = Vector2.new(1, 0.5)
+        sw.Position = UDim2.new(1, -12, 0.5, 0)
+        sw.Size = UDim2.fromOffset(40, 22)
+        sw.Text = ""
+        sw.AutoButtonColor = false
+        sw.BorderSizePixel = 0
+        sw.ZIndex = 63
+        sw.Parent = f
+        corner(sw, 11)
+        local knob = Instance.new("Frame")
+        knob.AnchorPoint = Vector2.new(0, 0.5)
+        knob.Size = UDim2.fromOffset(16, 16)
+        knob.BorderSizePixel = 0
+        knob.ZIndex = 64
+        knob.Parent = sw
+        corner(knob, 8)
+        local function refresh()
+            local on = CFG[key] and true or false
+            tween(sw, TI_FAST, { BackgroundColor3 = on and C.accent or C.panel2 })
+            tween(knob, TI_FAST, {
+                Position = on and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+                BackgroundColor3 = on and C.bg or C.dim,
+            })
+        end
+        refresh()
+        sw.MouseButton1Click:Connect(function() CFG[key] = not CFG[key]; refresh() end)
+    end
+
+    -- ── Segmented (choix exclusif) ──
+    local function segmentRow(label, key, options)
+        local f = rowFrame(34)
+        rowLabel(f, label)
+        local btnW = 56
+        local total = #options * (btnW + 4)
+        local buttons = {}
+        for i, opt in ipairs(options) do
+            local b = Instance.new("TextButton")
+            b.AnchorPoint = Vector2.new(1, 0.5)
+            b.Position = UDim2.new(1, -12 - (#options - i) * (btnW + 4), 0.5, 0)
+            b.Size = UDim2.fromOffset(btnW, 24)
+            b.Text = opt.label
+            b.Font = Enum.Font.GothamSemibold
+            b.TextSize = 10
+            b.AutoButtonColor = false
+            b.BorderSizePixel = 0
+            b.ZIndex = 63
+            b.Parent = f
+            corner(b, 5)
+            buttons[opt.value] = b
+        end
+        local function refresh()
+            for val, b in pairs(buttons) do
+                local on = CFG[key] == val
+                tween(b, TI_FAST, { BackgroundColor3 = on and C.accent or C.panel2, TextColor3 = on and C.bg or C.dim })
+            end
+        end
+        refresh()
+        for i, opt in ipairs(options) do
+            buttons[opt.value].MouseButton1Click:Connect(function() CFG[key] = opt.value; refresh() end)
+        end
+    end
+
+    -- ── Couleur (swatches) ──
+    local function colorRow(label, key)
+        local f = rowFrame(56)
+        rowLabel(f, label)
+        local holder = Instance.new("Frame")
+        holder.Position = UDim2.new(0, 12, 0, 28)
+        holder.Size = UDim2.new(1, -24, 0, 20)
+        holder.BackgroundTransparency = 1
+        holder.ZIndex = 63
+        holder.Parent = f
+        local lay = Instance.new("UIListLayout")
+        lay.FillDirection = Enum.FillDirection.Horizontal
+        lay.Padding = UDim.new(0, 6)
+        lay.Parent = holder
+        local sel
+        local function markSelected(sw, rgb)
+            if sel then sel.Size = UDim2.fromOffset(20, 20) end
+            sel = sw
+            sw.Size = UDim2.fromOffset(20, 20)
+        end
+        for _, rgb in ipairs(SWATCHES) do
+            local sw = Instance.new("TextButton")
+            sw.Size = UDim2.fromOffset(20, 20)
+            sw.BackgroundColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+            sw.Text = ""
+            sw.AutoButtonColor = false
+            sw.BorderSizePixel = 0
+            sw.ZIndex = 63
+            sw.Parent = holder
+            corner(sw, 4)
+            local st = stroke(sw, C.border, 1, 0.3)
+            local cur = CFG[key]
+            if cur and cur[1] == rgb[1] and cur[2] == rgb[2] and cur[3] == rgb[3] then
+                st.Color = C.accent; st.Transparency = 0; st.Thickness = 2
+            end
+            sw.MouseButton1Click:Connect(function()
+                CFG[key] = { rgb[1], rgb[2], rgb[3] }
+                for _, other in ipairs(holder:GetChildren()) do
+                    if other:IsA("TextButton") then
+                        local os = other:FindFirstChildOfClass("UIStroke")
+                        if os then os.Color = C.border; os.Transparency = 0.3; os.Thickness = 1 end
+                    end
+                end
+                st.Color = C.accent; st.Transparency = 0; st.Thickness = 2
+            end)
+        end
+    end
+
+    -- ═══ CONTENU ═══
+    sectionHeader("AFFICHAGE")
+    segmentRow("Type de box", "boxType", {
+        {label="Full", value="full"}, {label="Corner", value="corner"}, {label="Off", value="off"},
+    })
+    toggleRow("Remplir la box", "boxFill")
+    toggleRow("Skeleton", "skeleton")
+    toggleRow("Cercle tête", "headCircle")
+    toggleRow("Nom", "name")
+    toggleRow("Distance", "distance")
+    toggleRow("Barre de vie", "healthBar")
+    toggleRow("Tracer", "tracer")
+    segmentRow("Origine tracer", "tracerOrigin", {
+        {label="Bas", value="bottom"}, {label="Centre", value="center"}, {label="Souris", value="mouse"},
+    })
+
+    sectionHeader("FILTRES")
+    toggleRow("Ignorer ma team", "teamCheck")
+    toggleRow("Rainbow (prioritaire)", "rainbow")
+
+    sectionHeader("COULEURS")
+    colorRow("Ennemi", "colEnemy")
+    colorRow("Team", "colTeam")
+    colorRow("Nom", "colName")
+    colorRow("Skeleton", "colSkeleton")
+    colorRow("Tracer", "colTracer")
+
+    local function closeDlg()
+        tween(box, TI_MED, { Size = UDim2.fromOffset(420, 0), BackgroundTransparency = 1 })
+        tween(overlay, TI_MED, { BackgroundTransparency = 1 })
+        task.wait(0.25)
+        overlay:Destroy()
+    end
+    xBtn.MouseButton1Click:Connect(function() task.spawn(closeDlg) end)
+    overlay.MouseButton1Click:Connect(function() task.spawn(closeDlg) end)
+
+    box.Size = UDim2.fromOffset(0, 0)
+    box.BackgroundTransparency = 1
+    tween(box, TI_SLOW, { Size = UDim2.fromOffset(420, 460), BackgroundTransparency = 0 })
 end
 
 -- ═══════════════ SPLASH / LOADING ═══════════════
