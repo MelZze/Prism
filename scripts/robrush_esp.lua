@@ -85,17 +85,22 @@ if genv.__PrismESP then
 end
 
 -- ═══════════════ FABRIQUE DE DRAWINGS ═══════════════
+-- Registre de TOUT ce qui est créé dans cette session : filet de dernier recours
+-- pour purger les orphelins qu'un suivi par joueur aurait ratés.
+local registry = {}
+local function track(d) registry[#registry+1] = d; return d end
+
 local function newLine(th)
-    local l = Drawing.new("Line"); l.Visible = false; l.Thickness = th or 1; l.Transparency = 1; return l
+    local l = Drawing.new("Line"); l.Visible = false; l.Thickness = th or 1; l.Transparency = 1; return track(l)
 end
 local function newSquare(th)
-    local s = Drawing.new("Square"); s.Visible = false; s.Thickness = th or 1; s.Filled = false; s.Transparency = 1; return s
+    local s = Drawing.new("Square"); s.Visible = false; s.Thickness = th or 1; s.Filled = false; s.Transparency = 1; return track(s)
 end
 local function newText()
-    local t = Drawing.new("Text"); t.Visible = false; t.Center = true; t.Outline = true; t.Size = CFG.textSize; t.Transparency = 1; return t
+    local t = Drawing.new("Text"); t.Visible = false; t.Center = true; t.Outline = true; t.Size = CFG.textSize; t.Transparency = 1; return track(t)
 end
 local function newCircle(th)
-    local c = Drawing.new("Circle"); c.Visible = false; c.Thickness = th or 1; c.Filled = false; c.Transparency = 1; return c
+    local c = Drawing.new("Circle"); c.Visible = false; c.Thickness = th or 1; c.Filled = false; c.Transparency = 1; return track(c)
 end
 
 -- Squelette : paires d'os (noms de parts). Détecté R6/R15 au rendu.
@@ -171,12 +176,24 @@ local function hideAll(o)
     if o.skeleton then for _, l in ipairs(o.skeleton) do l.Visible = false end end
 end
 
+-- Suppression par CLÉ explicite : ne pas se fier à type(d), car certains
+-- exécuteurs implémentent les objets Drawing comme des tables (et non userdata),
+-- ce qui faisait rater le :Remove() → objets fantômes figés à l'écran.
+local LIST_KEYS = { corners = true, skeleton = true }
+
+local function removeDrawing(d)
+    if not d then return end
+    pcall(function() d:Remove() end)
+end
+
 local function destroyEspObject(o)
-    for _, d in pairs(o) do
-        if type(d) == "table" then
-            for _, dd in ipairs(d) do pcall(function() dd:Remove() end) end
+    for key, d in pairs(o) do
+        if LIST_KEYS[key] then
+            if type(d) == "table" then
+                for _, dd in ipairs(d) do removeDrawing(dd) end
+            end
         else
-            pcall(function() d:Remove() end)
+            removeDrawing(d)
         end
     end
 end
@@ -271,6 +288,14 @@ local function onRender()
     local _, localRoot = getCharacter(LocalPlayer)
 
     for plr, o in pairs(espObjects) do
+        -- Filet de sécurité : si le joueur a quitté le serveur, on purge tout de
+        -- suite (PlayerRemoving peut être raté ; sinon ses drawings restent figés).
+        if plr.Parent ~= Players then
+            destroyEspObject(o)
+            espObjects[plr] = nil
+            continue
+        end
+
         local char, root, hum = getCharacter(plr)
         if not char then
             hideAll(o)
@@ -422,6 +447,9 @@ local function destroy()
     connections = {}
     for _, o in pairs(espObjects) do destroyEspObject(o) end
     espObjects = {}
+    -- Purge finale : tout ce que cette session a créé, même les orphelins
+    for _, d in ipairs(registry) do removeDrawing(d) end
+    registry = {}
 end
 
 genv.__PrismESP = {
