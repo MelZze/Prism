@@ -109,43 +109,59 @@ local function hasAny()
 end
 
 -- ═══════════════ HTTP HELPER (couvre tous les exécuteurs) ═══════════════
+local function getHttpFunction()
+    local env = (getgenv and getgenv()) or _G
+    local candidates = {
+        { "syn.request",       syn and syn.request },
+        { "http.request",      http and http.request },
+        { "fluxus.request",    fluxus and fluxus.request },
+        { "getgenv.request",   env.request },
+        { "getgenv.http_request", env.http_request },
+        { "_G.request",        rawget(_G, "request") },
+        { "_G.http_request",   rawget(_G, "http_request") },
+    }
+    for _, c in ipairs(candidates) do
+        if type(c[2]) == "function" then return c[2], c[1] end
+    end
+    return nil, nil
+end
+
 local function httpPostJson(url, bodyTable)
     local body = HttpService:JSONEncode(bodyTable)
-    local headers = { ["Content-Type"] = "application/json" }
-
-    -- Essaie chaque fonction HTTP connue (order : exécuteurs les plus courants)
-    local env = (getgenv and getgenv()) or _G
-    local fn =
-        (syn and syn.request) or
-        (http and http.request) or
-        (fluxus and fluxus.request) or
-        env.request or
-        env.http_request or
-        (rawget(_G, "request")) or
-        (rawget(_G, "http_request"))
-
+    local fn, fnName = getHttpFunction()
     if not fn then
-        return nil, "no_http_function"
+        return nil, "no_http_function (ton exécuteur n'expose pas request)"
     end
 
     local ok, resp = pcall(fn, {
         Url     = url,
         Method  = "POST",
-        Headers = headers,
+        Headers = { ["Content-Type"] = "application/json" },
         Body    = body,
     })
-    if not ok then return nil, "http_exception: " .. tostring(resp) end
-    if not resp then return nil, "no_response" end
+    if not ok then return nil, "http_exception (" .. fnName .. "): " .. tostring(resp) end
+    if not resp then return nil, "no_response (" .. fnName .. ")" end
 
     local status = resp.StatusCode or resp.status_code or resp.Status or 0
     local rbody  = resp.Body or resp.body or ""
     if status < 200 or status >= 300 then
-        return nil, "http_" .. tostring(status) .. ": " .. tostring(rbody):sub(1, 100)
+        return nil, "http_" .. tostring(status) .. ": " .. tostring(rbody):sub(1, 150)
     end
 
     local okJson, decoded = pcall(function() return HttpService:JSONDecode(rbody) end)
     if not okJson then return nil, "bad_json: " .. tostring(rbody):sub(1, 100) end
     return decoded
+end
+
+-- ═══════════════ SELF-TEST au démarrage (visible dans F9) ═══════════════
+do
+    local fn, fnName = getHttpFunction()
+    if fn then
+        print("[Prism:HTTP] fonction trouvée :", fnName)
+    else
+        warn("[Prism:HTTP] AUCUNE fonction HTTP trouvée. Ton exécuteur ne supporte pas request().")
+    end
+    print("[Prism:HTTP] UserId =", USER_ID, "· KEY_API =", KEY_API)
 end
 
 -- ═══════════════ VALIDATION D'UNE KEY ═══════════════
@@ -1291,13 +1307,14 @@ function showKeyDialog(opts, onSuccess)
     -- Message de résultat (sous le champ)
     local resultLbl = Instance.new("TextLabel")
     resultLbl.BackgroundTransparency = 1
-    resultLbl.Position = UDim2.new(0, 10, 0, 180)
-    resultLbl.Size = UDim2.new(1, -20, 0, 18)
+    resultLbl.Position = UDim2.new(0, 15, 0, 178)
+    resultLbl.Size = UDim2.new(1, -30, 0, 32)
     resultLbl.Text = ""
     resultLbl.TextColor3 = C.dim
     resultLbl.Font = Enum.Font.GothamSemibold
     resultLbl.TextSize = 11
     resultLbl.TextWrapped = true
+    resultLbl.TextYAlignment = Enum.TextYAlignment.Top
     resultLbl.ZIndex = 52
     resultLbl.Parent = box
 
@@ -1402,11 +1419,10 @@ function showKeyDialog(opts, onSuccess)
             resultLbl.TextColor3 = C.red
             btn.Text = "Clé incorrecte"
             tween(btn, TI_FAST, { BackgroundColor3 = C.red, TextColor3 = C.text })
-            task.wait(1.3)
+            task.wait(4)
             btn.Text = "Valider"
             tween(btn, TI_FAST, { BackgroundColor3 = C.accent, TextColor3 = C.bg })
             tween(kiStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
-            resultLbl.Text = ""
             validating = false
         end
     end
