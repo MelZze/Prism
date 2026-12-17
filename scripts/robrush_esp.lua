@@ -74,9 +74,14 @@ local function playerColor(isTeam)
 end
 
 -- ═══════════════ NETTOYAGE ANCIENNE INSTANCE ═══════════════
+-- Version du contrôleur : on n'appelle destroy() (qui supprime les Drawing) que
+-- sur une instance de la MÊME version. Une version antérieure peut contenir le
+-- bug de double-remove → on se rabat sur softStop (ne touche pas aux Drawing).
+local ESP_VERSION = 3
+
 if genv.__PrismESP then
     local old = genv.__PrismESP
-    if old.session == SESSION then
+    if old.session == SESSION and old.version == ESP_VERSION then
         pcall(old.destroy)
     else
         pcall(old.softStop)
@@ -181,8 +186,13 @@ end
 -- ce qui faisait rater le :Remove() → objets fantômes figés à l'écran.
 local LIST_KEYS = { corners = true, skeleton = true }
 
+-- IDEMPOTENT : un objet Drawing ne doit JAMAIS être :Remove() deux fois.
+-- Un double remove = use-after-free côté exécuteur → crash natif que pcall
+-- ne peut pas rattraper. On mémorise donc ce qui a déjà été supprimé.
+local removedSet = {}
 local function removeDrawing(d)
-    if not d then return end
+    if not d or removedSet[d] then return end
+    removedSet[d] = true
     pcall(function() d:Remove() end)
 end
 
@@ -445,15 +455,17 @@ local function destroy()
     CFG.enabled = false
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     connections = {}
-    for _, o in pairs(espObjects) do destroyEspObject(o) end
     espObjects = {}
-    -- Purge finale : tout ce que cette session a créé, même les orphelins
+    -- Le registre contient TOUS les Drawing de la session (y compris ceux des
+    -- joueurs), donc une seule passe suffit. removeDrawing est idempotent.
     for _, d in ipairs(registry) do removeDrawing(d) end
     registry = {}
+    removedSet = {} -- évite que le set grossisse indéfiniment
 end
 
 genv.__PrismESP = {
     session = SESSION,
+    version = ESP_VERSION,
     config  = CFG,
     toggle  = function() CFG.enabled = not CFG.enabled end,
     set     = function(k, v) CFG[k] = v end,
