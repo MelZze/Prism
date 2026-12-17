@@ -16,7 +16,7 @@ local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
 local HUB_NAME  = "Prism"
-local VERSION   = "3.1"
+local VERSION   = "3.2"
 local DISCORD   = "https://discord.gg/tonserveur"
 
 -- ═══════════════ ICÔNES (Roblox asset IDs) ═══════════════
@@ -404,7 +404,7 @@ do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk es
     local CATALOG_FILE        = "prism_catalog.json"
     local CATALOG_TIMEOUT     = 5 -- secondes
     local SCRIPT_URL_PREFIXES = { "https://raw.githubusercontent.com/MelZze/Prism/" }
-    local SETTINGS_TYPES      = { esp = true }
+    local SETTINGS_TYPES      = { esp = true, aim = true }
 
     -- GET avec délai max (la requête tourne dans un thread séparé)
     local function httpGetBody(url, timeout)
@@ -606,7 +606,7 @@ end
 -- ═══════════════ FORWARD DECLARATIONS ═══════════════
 -- Déclarées ici pour être accessibles dans tous les handlers plus bas
 -- (sidebar, cards, dialogs). Les vraies définitions sont dans la 2e moitié du fichier.
-local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog, showEspSettings
+local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog, showScriptSettings
 
 -- ═══════════════ HELPERS ═══════════════
 local function tween(obj, info, props)
@@ -1726,7 +1726,7 @@ local function addScriptCard(s, gameData, index)
         gear.MouseButton1Down:Connect(function() tween(gScale, TI_FAST, { Scale = 0.92 }) end)
         gear.MouseButton1Up:Connect(function() tween(gScale, TI_SPRING, { Scale = 1 }) end)
         gear.MouseButton1Click:Connect(function()
-            if settingsType == "esp" then showEspSettings() end
+            showScriptSettings(settingsType)
         end)
     end
 
@@ -2547,14 +2547,24 @@ function showMyKeysDialog()
     popIn(box)
 end
 
--- ═══════════════ RÉGLAGES ESP ═══════════════
-local ESP_DEFAULTS = {
+-- ═══════════════ RÉGLAGES DES SCRIPTS (ESP, aimbot) ═══════════════
+-- Chaque type de réglages = une table getgenv() partagée avec le script lancé.
+-- Les défauts doivent rester identiques à ceux du script correspondant.
+local SETTINGS_DEFS = {
+    esp = { title = "Réglages ESP", genvKey = "PrismESPConfig", defaults = {
     enabled = true, boxType = "full", boxFill = false, skeleton = false, headCircle = false,
     name = true, distance = true, healthBar = true, tracer = false, tracerOrigin = "bottom",
     teamCheck = false, maxDistance = 1000, rainbow = false, textSize = 13,
     colEnemy = {235,90,100}, colTeam = {90,200,130}, colName = {240,240,245},
     colDistance = {170,170,185}, colSkeleton = {235,235,245}, colTracer = {235,90,100},
     colHead = {235,235,245}, healthHigh = {90,210,130}, healthLow = {220,90,100},
+    }},
+    aim = { title = "Réglages Aimbot", genvKey = "PrismAimConfig", defaults = {
+        enabled = true, activation = "hold", aimKey = "MouseButton2", toggleKey = "RightAlt",
+        targetPart = "head", fov = 120, showFov = true, smoothing = "medium",
+        wallCheck = true, teamCheck = true, sticky = true, maxDistance = 1000,
+        colFov = {240,240,245}, colLocked = {235,90,100},
+    }},
 }
 
 local SWATCHES = {
@@ -2562,17 +2572,20 @@ local SWATCHES = {
     {90,160,235}, {150,120,235}, {220,110,210}, {240,240,245}, {120,120,135},
 }
 
-local function getEspCfg()
+local function getSettingsCfg(def)
     local g = (getgenv and getgenv()) or _G
-    g.PrismESPConfig = g.PrismESPConfig or {}
-    for k, v in pairs(ESP_DEFAULTS) do
-        if g.PrismESPConfig[k] == nil then g.PrismESPConfig[k] = v end
+    g[def.genvKey] = g[def.genvKey] or {}
+    local cfg = g[def.genvKey]
+    for k, v in pairs(def.defaults) do
+        if cfg[k] == nil then cfg[k] = v end
     end
-    return g.PrismESPConfig
+    return cfg
 end
 
-function showEspSettings()
-    local CFG = getEspCfg()
+function showScriptSettings(kind)
+    local def = SETTINGS_DEFS[kind]
+    if not def then return end
+    local CFG = getSettingsCfg(def)
 
     local overlay = Instance.new("TextButton")
     overlay.Size = UDim2.fromScale(1, 1)
@@ -2599,7 +2612,7 @@ function showEspSettings()
     title.BackgroundTransparency = 1
     title.Position = UDim2.new(0, 20, 0, 16)
     title.Size = UDim2.new(1, -60, 0, 22)
-    title.Text = "Réglages ESP"
+    title.Text = def.title
     title.TextColor3 = C.text
     title.Font = Enum.Font.GothamBold
     title.TextSize = 16
@@ -2823,6 +2836,39 @@ function showEspSettings()
     end
 
     -- ═══ CONTENU ═══
+    if kind == "aim" then
+    sectionHeader("GÉNÉRAL")
+    toggleRow("Armé (" .. tostring(CFG.toggleKey) .. ")", "enabled")
+    segmentRow("Activation", "activation", {
+        {label="Maintenir", value="hold"}, {label="Basculer", value="toggle"},
+    })
+    segmentRow("Touche", "aimKey", {
+        {label="Clic D", value="MouseButton2"}, {label="Clic G", value="MouseButton1"},
+        {label="E", value="E"}, {label="Q", value="Q"},
+    })
+
+    sectionHeader("CIBLE")
+    segmentRow("Partie visée", "targetPart", {
+        {label="Tête", value="head"}, {label="Torse", value="torso"},
+    })
+    segmentRow("FOV (px)", "fov", {
+        {label="60", value=60}, {label="120", value=120}, {label="200", value=200}, {label="300", value=300},
+    })
+    segmentRow("Lissage", "smoothing", {
+        {label="Off", value="off"}, {label="Faible", value="low"}, {label="Moyen", value="medium"}, {label="Fort", value="high"},
+    })
+    segmentRow("Distance max", "maxDistance", {
+        {label="250", value=250}, {label="500", value=500}, {label="1000", value=1000}, {label="Infini", value=0},
+    })
+    toggleRow("Vérifier les murs", "wallCheck")
+    toggleRow("Ignorer ma team", "teamCheck")
+    toggleRow("Garder la cible", "sticky")
+
+    sectionHeader("AFFICHAGE")
+    toggleRow("Cercle de FOV", "showFov")
+    colorRow("Cercle", "colFov")
+    colorRow("Cercle (cible verrouillée)", "colLocked")
+    else
     sectionHeader("AFFICHAGE")
     segmentRow("Type de box", "boxType", {
         {label="Full", value="full"}, {label="Corner", value="corner"}, {label="Off", value="off"},
@@ -2848,6 +2894,7 @@ function showEspSettings()
     colorRow("Nom", "colName")
     colorRow("Skeleton", "colSkeleton")
     colorRow("Tracer", "colTracer")
+    end
 
     local function closeDlg()
         popOut(box)
