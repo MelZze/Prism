@@ -33,7 +33,8 @@ local ICONS = {
 
 -- ═══════════════ KEY SYSTEM ═══════════════
 -- API : POST { key, userId } → { valid=true, scope="global"|<jeu>, duration="1d|1w|1m|6m|1y|alltime", expires_at }
-local KEY_API = "https://prism-keys.voksy-social-cloud.workers.dev/validate"
+local KEY_API  = "https://prism-keys.voksy-social-cloud.workers.dev/validate"
+local STAT_API = "https://prism-keys.voksy-social-cloud.workers.dev/stat"
 
 -- Table locale : utilisée si KEY_API est nil ou en fallback.
 -- `user` = UserId Roblox autorisé (nil = n'importe qui peut utiliser la clé une fois).
@@ -59,6 +60,28 @@ local DURATIONS = {
 
 local USER_ID       = tostring(player.UserId)
 local STORAGE_FILE  = "prism_access_" .. USER_ID .. ".json"
+
+-- HWID : anti-partage de compte
+-- Essaie plusieurs APIs d'exécuteur, fallback sur ClientId Roblox (unique par install)
+local function getHWID()
+    local env = (getgenv and getgenv()) or _G
+    local candidates = {
+        function() return env.gethwid and env.gethwid() end,
+        function() return gethwid and gethwid() end,
+        function() return syn and syn.get_hwid and syn.get_hwid() end,
+        function() return syn and syn.crypt and syn.crypt.hwid and syn.crypt.hwid() end,
+        function() return fluxus and fluxus.gethwid and fluxus.gethwid() end,
+        function() return identifyexecutor and game:GetService("RbxAnalyticsService"):GetClientId() end,
+        function() return game:GetService("RbxAnalyticsService"):GetClientId() end,
+    }
+    for _, fn in ipairs(candidates) do
+        local ok, val = pcall(fn)
+        if ok and type(val) == "string" and val ~= "" then return val end
+    end
+    return "unknown"
+end
+
+local USER_HWID = getHWID()
 
 -- État des accès de l'utilisateur
 -- global : { key, expires, duration }
@@ -174,6 +197,7 @@ do
         warn("[Prism:HTTP] AUCUNE fonction HTTP trouvée. Ton exécuteur ne supporte pas request().")
     end
     print("[Prism:HTTP] UserId =", USER_ID, "· KEY_API =", KEY_API)
+    print("[Prism:HWID] HWID =", USER_HWID:sub(1, 16) .. (USER_HWID:len() > 16 and "..." or ""))
 end
 
 -- ═══════════════ REVALIDATION BACKEND ═══════════════
@@ -185,11 +209,12 @@ local HARD_INVALID = {
     bound_to_other = true,
     invalid_key    = true,
     wrong_user     = true,
+    wrong_hwid     = true,
 }
 
 local function checkEntryStillValid(entry)
     if not entry or not entry.key or not KEY_API then return true end
-    local res, _ = httpPostJson(KEY_API, { key = entry.key, userId = USER_ID })
+    local res, _ = httpPostJson(KEY_API, { key = entry.key, userId = USER_ID, hwid = USER_HWID })
     if res then
         if res.valid then return true end
         if HARD_INVALID[res.error] then return false end
@@ -216,6 +241,22 @@ local function revalidateAllAccess()
     return changed
 end
 
+-- ═══════════════ LOG D'EXÉCUTION (stats) ═══════════════
+local function logStat(gameName, scriptName)
+    if not STAT_API then return end
+    local entry = access.global or access.games[gameName]
+    if not entry or not entry.key then return end
+    task.spawn(function()
+        pcall(function()
+            httpPostJson(STAT_API, {
+                key    = entry.key,
+                userId = USER_ID,
+                script = (gameName or "?") .. " / " .. (scriptName or "?"),
+            })
+        end)
+    end)
+end
+
 -- ═══════════════ VALIDATION D'UNE KEY ═══════════════
 local function validateKey(key)
     key = (key or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -223,7 +264,7 @@ local function validateKey(key)
 
     -- API en ligne
     if KEY_API then
-        local res, httpErr = httpPostJson(KEY_API, { key = key, userId = USER_ID })
+        local res, httpErr = httpPostJson(KEY_API, { key = key, userId = USER_ID, hwid = USER_HWID })
         if res then
             if res.valid then
                 return {
@@ -281,6 +322,17 @@ local function formatExpiry(entry)
     else return math.floor(remaining / 60) .. "min restantes" end
 end
 
+-- Niveau d'expiration : "lifetime" | "ok" | "warn" (<24h) | "expired"
+local WARN_THRESHOLD = 86400 -- 24h
+local function expiryLevel(entry)
+    if not entry then return "expired" end
+    if entry.expires == math.huge then return "lifetime" end
+    local remaining = entry.expires - os.time()
+    if remaining <= 0 then return "expired" end
+    if remaining <= WARN_THRESHOLD then return "warn" end
+    return "ok"
+end
+
 loadAccess()
 
 -- ═══════════════ REVALIDATION AUPRÈS DU BACKEND ═══════════════
@@ -304,6 +356,7 @@ local C = {
     dim2     = Color3.fromRGB(80, 80, 95),
     green    = Color3.fromRGB(90, 210, 130),
     red      = Color3.fromRGB(220, 90, 100),
+    orange   = Color3.fromRGB(230, 168, 90),
 }
 
 local TI_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -311,17 +364,31 @@ local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection
 local TI_SLOW = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 -- ═══════════════ GAMES + SCRIPTS ═══════════════
--- `pattern` : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
+-- `pattern`  : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
+-- `placeIds` : liste des PlaceId Roblox du jeu (pour auto-selection au lancement)
 local GAMES = {
     { name = "Tous",        pattern = {{1,1},{1,1}}, scripts = {} },
-    { name = "Blox Fruits", pattern = {{1,0},{1,1}}, scripts = {
+    { name = "Blox Fruits", pattern = {{1,0},{1,1}}, placeIds = { 2753915549, 4442272183, 7449423635 }, scripts = {
         { name = "Auto Farm",   desc = "Farm auto de mobs",    url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua" },
         { name = "ESP Players", desc = "Voir les joueurs",     url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua" },
     }},
-    { name = "MM2",         pattern = {{1,1},{0,1}}, scripts = {
+    { name = "MM2",         pattern = {{1,1},{0,1}}, placeIds = { 142823291 }, scripts = {
         { name = "Auto Win",    desc = "Gagner automatiquement", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua" },
     }},
 }
+
+-- Détection auto du jeu courant via game.PlaceId
+local function detectCurrentGame()
+    local pid = game.PlaceId
+    for _, g in ipairs(GAMES) do
+        if g.placeIds then
+            for _, id in ipairs(g.placeIds) do
+                if id == pid then return g.name end
+            end
+        end
+    end
+    return "Tous"
+end
 
 -- ═══════════════ NETTOYAGE ═══════════════
 for _, parent in ipairs({ playerGui, coreGui }) do
@@ -370,8 +437,10 @@ local function padding(parent, px)
     return p
 end
 
--- ═══════════════ ICÔNES (ImageLabel depuis ICONS) ═══════════════
-local function iconImage(parent, assetId, color, sizePx)
+-- ═══════════════ ICÔNES (ImageLabel + fallback dessiné) ═══════════════
+local ContentProvider = game:GetService("ContentProvider")
+
+local function iconImageWithFallback(parent, assetId, color, sizePx, drawFallback)
     sizePx = sizePx or 18
     local img = Instance.new("ImageLabel")
     img.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -382,12 +451,22 @@ local function iconImage(parent, assetId, color, sizePx)
     img.ImageColor3 = color or Color3.fromRGB(235, 235, 245)
     img.ScaleType = Enum.ScaleType.Fit
     img.Parent = parent
+
+    task.spawn(function()
+        local okPreload = pcall(function() ContentProvider:PreloadAsync({img}) end)
+        task.wait(0.1)
+        -- Si l'image a échoué à charger → fallback dessin
+        if not img.IsLoaded then
+            warn("[Prism:Icons] Asset ne charge pas:", assetId, "→ fallback dessin")
+            img:Destroy()
+            if drawFallback then drawFallback(parent, color) end
+        end
+    end)
     return img
 end
 
-local function iconKey_img(parent, color)    return iconImage(parent, ICONS.key,     color, 18) end
-local function iconLock_img(parent, color)   return iconImage(parent, ICONS.lock,    color, 14) end
-local function iconDiscord_img(parent, color) return iconImage(parent, ICONS.discord, color, 20) end
+-- iconKey / iconLock / iconDiscord fallbacks sont définis plus bas
+local iconKey_img, iconLock_img, iconDiscord_img
 
 -- ═══════════════ ICÔNES DESSINÉES (fallback, si tu préfères sans asset) ═══════════════
 local function iconKey(parent, color)
@@ -562,6 +641,11 @@ local function iconPlus(parent, color)
     v.Parent = c
     return c
 end
+
+-- Bindings des helpers image + fallback vers le dessin
+iconKey_img     = function(parent, color) return iconImageWithFallback(parent, ICONS.key,     color, 18, iconKey) end
+iconLock_img    = function(parent, color) return iconImageWithFallback(parent, ICONS.lock,    color, 14, iconLock) end
+iconDiscord_img = function(parent, color) return iconImageWithFallback(parent, ICONS.discord, color, 20, iconDiscord) end
 
 local function iconGame(parent, color, pattern)
     -- Petit 2x2 cube (indifférencié par défaut) ou motif pattern (2x2 bool)
@@ -1176,6 +1260,93 @@ do
     end)
 end
 
+-- ═══════════════ TOASTS (notifications bas-droite) ═══════════════
+local toastHolder = Instance.new("Frame")
+toastHolder.Name = "Toasts"
+toastHolder.AnchorPoint = Vector2.new(1, 1)
+toastHolder.Position = UDim2.new(1, -16, 1, -16)
+toastHolder.Size = UDim2.new(0, 300, 1, -32)
+toastHolder.BackgroundTransparency = 1
+toastHolder.Parent = gui
+
+local toastLayout = Instance.new("UIListLayout")
+toastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+toastLayout.Padding = UDim.new(0, 8)
+toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+toastLayout.Parent = toastHolder
+
+local toastOrder = 0
+local function showToast(title, body, accentColor, duration)
+    accentColor = accentColor or C.accent
+    duration = duration or 4
+    toastOrder = toastOrder + 1
+
+    local toast = Instance.new("Frame")
+    toast.Size = UDim2.new(1, 0, 0, 56)
+    toast.BackgroundColor3 = C.panel
+    toast.BorderSizePixel = 0
+    toast.LayoutOrder = toastOrder
+    toast.BackgroundTransparency = 1
+    toast.Parent = toastHolder
+    corner(toast, 8)
+    local ts = stroke(toast, C.border, 1, 0.3)
+
+    -- Barre accent à gauche
+    local bar = Instance.new("Frame")
+    bar.Position = UDim2.new(0, 0, 0, 8)
+    bar.Size = UDim2.fromOffset(3, 40)
+    bar.BackgroundColor3 = accentColor
+    bar.BorderSizePixel = 0
+    bar.BackgroundTransparency = 1
+    bar.Parent = toast
+    corner(bar, 2)
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Position = UDim2.new(0, 14, 0, 10)
+    titleLbl.Size = UDim2.new(1, -24, 0, 16)
+    titleLbl.Text = title
+    titleLbl.TextColor3 = C.text
+    titleLbl.TextTransparency = 1
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 13
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Parent = toast
+
+    local bodyLbl = Instance.new("TextLabel")
+    bodyLbl.BackgroundTransparency = 1
+    bodyLbl.Position = UDim2.new(0, 14, 0, 28)
+    bodyLbl.Size = UDim2.new(1, -24, 0, 18)
+    bodyLbl.Text = body or ""
+    bodyLbl.TextColor3 = C.dim
+    bodyLbl.TextTransparency = 1
+    bodyLbl.Font = Enum.Font.Gotham
+    bodyLbl.TextSize = 11
+    bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
+    bodyLbl.TextWrapped = true
+    bodyLbl.Parent = toast
+
+    -- Entrée (slide + fade)
+    toast.Position = UDim2.new(1, 0, 0, 0)
+    tween(toast, TI_MED, { BackgroundTransparency = 0 })
+    tween(ts, TI_MED, { Transparency = 0.3 })
+    tween(bar, TI_MED, { BackgroundTransparency = 0 })
+    tween(titleLbl, TI_MED, { TextTransparency = 0 })
+    tween(bodyLbl, TI_MED, { TextTransparency = 0 })
+
+    task.delay(duration, function()
+        if not toast.Parent then return end
+        tween(toast, TI_MED, { BackgroundTransparency = 1 })
+        tween(ts, TI_MED, { Transparency = 1 })
+        tween(bar, TI_MED, { BackgroundTransparency = 1 })
+        tween(titleLbl, TI_MED, { TextTransparency = 1 })
+        tween(bodyLbl, TI_MED, { TextTransparency = 1 })
+        task.wait(0.3)
+        toast:Destroy()
+    end)
+end
+
 -- ═══════════════ ÉTAT ═══════════════
 local currentGame = "Tous"
 local searchQuery = ""
@@ -1327,6 +1498,7 @@ local function addScriptCard(name, desc, gameName, url, index)
             if success then
                 runBtn.Text = "OK"
                 runBtn.BackgroundColor3 = C.green
+                logStat(gameName, name) -- log l'exécution côté backend
             else
                 runBtn.Text = "Erreur"
                 runBtn.BackgroundColor3 = C.red
@@ -2035,13 +2207,19 @@ function showMyKeysDialog()
         keyLbl.ZIndex = 53
         keyLbl.Parent = card
 
-        -- Expiration
+        -- Expiration (couleur selon le niveau)
+        local level = expiryLevel(entry)
+        local expColor = C.green
+        if level == "warn" then expColor = C.orange
+        elseif level == "expired" then expColor = C.red
+        elseif level == "lifetime" then expColor = C.green end
+
         local expLbl = Instance.new("TextLabel")
         expLbl.BackgroundTransparency = 1
         expLbl.Position = UDim2.new(0, 14, 0, 52)
         expLbl.Size = UDim2.new(1, -140, 0, 16)
-        expLbl.Text = formatExpiry(entry)
-        expLbl.TextColor3 = stillValid(entry) and C.green or C.red
+        expLbl.Text = (level == "warn" and "⚠ " or "") .. formatExpiry(entry)
+        expLbl.TextColor3 = expColor
         expLbl.Font = Enum.Font.GothamSemibold
         expLbl.TextSize = 11
         expLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -2236,7 +2414,16 @@ end)
 
 -- ═══════════════ APPARITION DU HUB ═══════════════
 local function revealHub()
-    if tabButtons["Tous"] then tabButtons["Tous"](true) end
+    -- Auto-selection du jeu si PlaceId correspond et accès ouvert
+    local autoGame = detectCurrentGame()
+    if autoGame ~= "Tous" and (hasGlobal() or hasGame(autoGame)) then
+        currentGame = autoGame
+        pageTitle.Text = autoGame
+        for n, fn in pairs(tabButtons) do fn(n == autoGame) end
+        print("[Prism:Auto] Jeu détecté :", autoGame, "(PlaceId", game.PlaceId .. ")")
+    else
+        if tabButtons["Tous"] then tabButtons["Tous"](true) end
+    end
     refreshAllLocks()
     main.Visible = true
     main.Size = UDim2.fromOffset(0, 0)
@@ -2244,6 +2431,21 @@ local function revealHub()
     tween(main, TI_SLOW, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
     task.wait(0.15)
     render()
+
+    -- Toasts de bienvenue + avertissement d'expiration
+    task.spawn(function()
+        task.wait(0.6)
+        showToast("Bienvenue sur " .. HUB_NAME, "Accès chargé — bon jeu !", C.green, 4)
+        task.wait(0.4)
+        -- Cherche l'accès le plus proche de l'expiration en zone warn
+        local function checkWarn(entry, label)
+            if entry and expiryLevel(entry) == "warn" then
+                showToast("Clé bientôt expirée", label .. " : " .. formatExpiry(entry), C.orange, 6)
+            end
+        end
+        checkWarn(access.global, "Accès global")
+        for n, e in pairs(access.games) do checkWarn(e, n) end
+    end)
 end
 
 -- ═══════════════ INIT ═══════════════
