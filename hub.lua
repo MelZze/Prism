@@ -15,7 +15,7 @@ local playerGui          = player:WaitForChild("PlayerGui")
 local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
-local HUB_NAME  = "Mon Hub"
+local HUB_NAME  = "Prism"
 local VERSION   = "2.0"
 local KEY       = "MONKEY123"
 local DISCORD   = "https://discord.gg/tonserveur"
@@ -101,8 +101,19 @@ gui.Name = "MonHub"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-local ok = pcall(function() gui.Parent = playerGui end)
-if not ok or not gui.Parent then gui.Parent = coreGui end
+gui.DisplayOrder = 2147483647 -- au-dessus de tout
+
+-- Parent : prioriser gethui() (executor hidden UI), puis CoreGui, puis PlayerGui
+local parented = false
+pcall(function()
+    local hui = (gethui and gethui()) or (get_hidden_gui and get_hidden_gui())
+    if hui then gui.Parent = hui; parented = true end
+end)
+if not parented then
+    local ok = pcall(function() gui.Parent = coreGui end)
+    if not ok or not gui.Parent then gui.Parent = playerGui end
+end
+pcall(function() if syn and syn.protect_gui then syn.protect_gui(gui) end end)
 
 -- ═══════════════ BLUR FOND ═══════════════
 local blur = Instance.new("BlurEffect")
@@ -121,19 +132,21 @@ main.Parent = gui
 corner(main, 12)
 stroke(main, C.border, 1, 0.2)
 
-local mainShadow = Instance.new("ImageLabel")
-mainShadow.Name = "Shadow"
-mainShadow.AnchorPoint = Vector2.new(0.5, 0.5)
-mainShadow.Position = UDim2.new(0.5, 0, 0.5, 2)
-mainShadow.Size = UDim2.new(1, 40, 1, 40)
-mainShadow.BackgroundTransparency = 1
-mainShadow.Image = "rbxassetid://1316045217"
-mainShadow.ImageColor3 = Color3.new(0, 0, 0)
-mainShadow.ImageTransparency = 0.5
-mainShadow.ScaleType = Enum.ScaleType.Slice
-mainShadow.SliceCenter = Rect.new(10, 10, 118, 118)
-mainShadow.ZIndex = 0
-mainShadow.Parent = main
+-- Shadow : double stroke externe pour un halo discret sans asset
+local shadowOuter = Instance.new("Frame")
+shadowOuter.Name = "ShadowOuter"
+shadowOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+shadowOuter.Position = UDim2.fromScale(0.5, 0.5)
+shadowOuter.Size = UDim2.new(1, 6, 1, 6)
+shadowOuter.BackgroundTransparency = 1
+shadowOuter.ZIndex = 0
+shadowOuter.Parent = main
+corner(shadowOuter, 14)
+local shStroke = Instance.new("UIStroke")
+shStroke.Color = Color3.new(0, 0, 0)
+shStroke.Thickness = 3
+shStroke.Transparency = 0.75
+shStroke.Parent = shadowOuter
 
 -- ═══════════════ DRAG CUSTOM ═══════════════
 local dragging, dragStart, startPos
