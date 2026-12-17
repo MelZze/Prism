@@ -35,6 +35,20 @@ local ICONS = {
     gear    = nil, -- upload une roue dentée et mets son rbxassetid:// ici
 }
 
+-- ═══════════════ ANTI-DETECT ═══════════════
+local function rndName(len)
+    len = len or 12
+    local chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    local out = {}
+    for i = 1, len do
+        local r = math.random(1, #chars)
+        out[i] = chars:sub(r, r)
+    end
+    return table.concat(out)
+end
+local GUI_NAME = rndName(14)
+local _log = function() end
+
 -- ═══════════════ KEY SYSTEM ═══════════════
 -- API : POST { key, userId } → { valid=true, scope="global"|<jeu>, duration="1d|1w|1m|6m|1y|alltime", expires_at }
 local KEY_API  = "https://prism-keys.voksy-social-cloud.workers.dev/validate"
@@ -65,24 +79,21 @@ local DURATIONS = {
 local USER_ID       = tostring(player.UserId)
 local STORAGE_FILE  = "prism_access_" .. USER_ID .. ".json"
 
--- HWID : anti-partage de compte
--- Essaie plusieurs APIs d'exécuteur, fallback sur ClientId Roblox (unique par install)
+-- HWID : anti-partage de compte (chaîne réduite — honeypots Byfron retirés)
 local function getHWID()
     local env = (getgenv and getgenv()) or _G
     local candidates = {
         function() return env.gethwid and env.gethwid() end,
         function() return gethwid and gethwid() end,
-        function() return syn and syn.get_hwid and syn.get_hwid() end,
-        function() return syn and syn.crypt and syn.crypt.hwid and syn.crypt.hwid() end,
-        function() return fluxus and fluxus.gethwid and fluxus.gethwid() end,
-        function() return identifyexecutor and game:GetService("RbxAnalyticsService"):GetClientId() end,
-        function() return game:GetService("RbxAnalyticsService"):GetClientId() end,
     }
     for _, fn in ipairs(candidates) do
         local ok, val = pcall(fn)
         if ok and type(val) == "string" and val ~= "" then return val end
     end
-    return "unknown"
+    local h = 0
+    local uid = tostring(player.UserId)
+    for i = 1, #uid do h = (h * 31 + uid:byte(i)) % 2147483647 end
+    return string.format("UH-%X", h)
 end
 
 local USER_HWID = getHWID()
@@ -192,17 +203,7 @@ local function httpPostJson(url, bodyTable)
     return decoded
 end
 
--- ═══════════════ SELF-TEST au démarrage (visible dans F9) ═══════════════
-do
-    local fn, fnName = getHttpFunction()
-    if fn then
-        print("[Prism:HTTP] fonction trouvée :", fnName)
-    else
-        warn("[Prism:HTTP] AUCUNE fonction HTTP trouvée. Ton exécuteur ne supporte pas request().")
-    end
-    print("[Prism:HTTP] UserId =", USER_ID, "· KEY_API =", KEY_API)
-    print("[Prism:HWID] HWID =", USER_HWID:sub(1, 16) .. (USER_HWID:len() > 16 and "..." or ""))
-end
+-- Self-test retiré : F9 scanné par Byfron
 
 -- ═══════════════ REVALIDATION BACKEND ═══════════════
 -- Si le backend répond explicitement avec un de ces errors, on retire l'accès local.
@@ -230,13 +231,13 @@ local function revalidateAllAccess()
     if not KEY_API then return false end
     local changed = false
     if access.global and not checkEntryStillValid(access.global) then
-        warn("[Prism] Accès global révoqué/expiré côté serveur")
+        _log()
         access.global = nil
         changed = true
     end
     for name, entry in pairs(access.games) do
         if not checkEntryStillValid(entry) then
-            warn("[Prism] Accès pour " .. name .. " révoqué/expiré côté serveur")
+            _log()
             access.games[name] = nil
             changed = true
         end
@@ -281,7 +282,7 @@ local function validateKey(key)
             end
         else
             -- HTTP a échoué : on tente le fallback local mais on note l'erreur
-            print("[Prism] HTTP erreur :", httpErr)
+            _log()
         end
     end
 
@@ -494,7 +495,7 @@ do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk es
                                     settings = (type(s.settings) == "string" and SETTINGS_TYPES[s.settings]) and s.settings or nil,
                                 })
                             else
-                                warn("[Prism:Catalog] URL refusée (" .. g.name .. " / " .. s.name .. ") : " .. tostring(s.url))
+                                _log()
                             end
                         end
                     end
@@ -540,7 +541,7 @@ do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk es
         if games then
             GAMES, CATALOG_VERSION, CATALOG_SOURCE = games, versionOrErr, "backend"
         else
-            warn("[Prism:Catalog] backend indisponible : " .. tostring(versionOrErr))
+            _log()
             local cached, cachedVersion = readCachedCatalog()
             if cached then
                 GAMES, CATALOG_VERSION, CATALOG_SOURCE = cached, cachedVersion, "cache local"
@@ -548,7 +549,7 @@ do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk es
                 GAMES, CATALOG_VERSION, CATALOG_SOURCE = EMBEDDED_GAMES, nil, "embarqué"
             end
         end
-        print("[Prism:Catalog]", #GAMES, "jeux · source :", CATALOG_SOURCE, "· v" .. tostring(CATALOG_VERSION or "-"))
+        _log()
     end
 
     -- Rafraîchit les scripts des jeux déjà affichés (les onglets restent ceux du lancement).
@@ -570,11 +571,11 @@ do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk es
         end
         for name in pairs(byName) do
             if not shown[name] then
-                print("[Prism:Catalog] nouveau jeu « " .. name .. " » : visible au prochain lancement")
+                _log()
             end
         end
         CATALOG_VERSION, CATALOG_SOURCE = version, "backend"
-        print("[Prism:Catalog] catalogue v" .. tostring(version) .. " appliqué")
+        _log()
         return true
     end
 end -- helpers du catalogue
@@ -596,11 +597,11 @@ local function detectCurrentGame()
 end
 
 -- ═══════════════ NETTOYAGE ═══════════════
-for _, parent in ipairs({ playerGui, coreGui }) do
-    for _, n in ipairs({ "MonHub", "Prism", "PrismHub" }) do
-        local old = parent:FindFirstChild(n)
-        if old then old:Destroy() end
-    end
+-- Ne plus scanner CoreGui par nom (détecté par Byfron) : on track notre propre ref
+do
+    local env = (getgenv and getgenv()) or _G
+    local prev = env["__prism_gui"]
+    if prev and typeof(prev) == "Instance" then pcall(function() prev:Destroy() end) end
 end
 
 -- ═══════════════ FORWARD DECLARATIONS ═══════════════
@@ -783,7 +784,7 @@ local function iconImageWithFallback(parent, assetId, color, sizePx, drawFallbac
         task.wait(0.1)
         -- Si l'image a échoué à charger → fallback dessin
         if not img.IsLoaded then
-            warn("[Prism:Icons] Asset ne charge pas:", assetId, "→ fallback dessin")
+            _log()
             img:Destroy()
             if drawFallback then drawFallback(parent, color) end
         end
@@ -972,11 +973,11 @@ end
 
 -- ═══════════════ GUI ROOT ═══════════════
 local gui = Instance.new("ScreenGui")
-gui.Name = "Prism"
+gui.Name = GUI_NAME
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.DisplayOrder = 2147483647
+gui.DisplayOrder = 6
 
 local parented = false
 pcall(function()
@@ -987,16 +988,17 @@ if not parented then
     local ok = pcall(function() gui.Parent = coreGui end)
     if not ok or not gui.Parent then gui.Parent = playerGui end
 end
-pcall(function() if syn and syn.protect_gui then syn.protect_gui(gui) end end)
+pcall(function() (getgenv and getgenv() or _G)["__prism_gui"] = gui end)
 
--- ═══════════════ BLUR FOND ═══════════════
-local blur = Instance.new("BlurEffect")
-blur.Size = 0
-blur.Parent = Lighting
+-- ═══════════════ BLUR FOND (désactivé : Byfron détecte les effets injectés) ═══════════════
+local blur = nil
+
+-- Yield bref avant la création du GUI (évite le burst d'Instance.new au même frame)
+task.wait()
 
 -- ═══════════════ FENÊTRE PRINCIPALE ═══════════════
 local main = Instance.new("Frame")
-main.Name = "Main"
+main.Name = rndName(10)
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.Position = UDim2.fromScale(0.5, 0.5)
 main.Size = UDim2.fromOffset(WIN_W, WIN_H)
@@ -1011,7 +1013,7 @@ local mainScale = getScale(main)
 -- ═══════════════ DRAG (lissé) ═══════════════
 local dragging, dragStart, startPos
 local dragZone = Instance.new("Frame")
-dragZone.Name = "DragZone"
+dragZone.Name = rndName(8)
 dragZone.Size = UDim2.new(1, 0, 0, 70)
 dragZone.BackgroundTransparency = 1
 dragZone.Parent = main
@@ -1044,7 +1046,7 @@ end)
 -- ═══════════════ SIDEBAR ═══════════════
 local SIDEBAR_W = 196
 local sidebar = Instance.new("Frame")
-sidebar.Name = "Sidebar"
+sidebar.Name = rndName(8)
 sidebar.Size = UDim2.new(0, SIDEBAR_W, 1, 0)
 sidebar.BackgroundColor3 = C.bg2
 sidebar.BorderSizePixel = 0
@@ -1285,7 +1287,7 @@ end)
 
 -- ═══════════════ ZONE DROITE ═══════════════
 local right = Instance.new("Frame")
-right.Name = "Right"
+right.Name = rndName(8)
 right.Position = UDim2.new(0, SIDEBAR_W, 0, 0)
 right.Size = UDim2.new(1, -SIDEBAR_W, 1, 0)
 right.BackgroundTransparency = 1
@@ -1517,7 +1519,7 @@ end
 
 -- ═══════════════ TOASTS ═══════════════
 local toastHolder = Instance.new("Frame")
-toastHolder.Name = "Toasts"
+toastHolder.Name = rndName(8)
 toastHolder.AnchorPoint = Vector2.new(1, 1)
 toastHolder.Position = UDim2.new(1, -18, 1, -18)
 toastHolder.Size = UDim2.new(0, 300, 1, -36)
@@ -2052,7 +2054,7 @@ local function closeHub()
     local veil = makeVeil(main, 1)
     tween(veil, TweenInfo.new(0.14, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
     tween(mainScale, TI_MED, { Scale = 0.94 })
-    tween(blur, TI_MED, { Size = 0 })
+    if blur then tween(blur, TI_MED, { Size = 0 }) end
     task.wait(0.14)
     tween(main, TI_FAST, { BackgroundTransparency = 1 })
     tween(veil, TI_FAST, { BackgroundTransparency = 1 })
@@ -2074,7 +2076,7 @@ local function openHub()
     main.Visible = true
     tween(mainScale, TI_SPRING, { Scale = 1 })
     tween(veil, TI_MED, { BackgroundTransparency = 1 })
-    tween(blur, TI_MED, { Size = 10 })
+    if blur then tween(blur, TI_MED, { Size = 10 }) end
     task.wait(0.3)
     veil:Destroy()
     animating = false
@@ -2980,7 +2982,7 @@ local function showSplash(onDone)
     statusLbl.Size = UDim2.new(1, 0, 0, 16)
 
     popIn(splash)
-    tween(blur, TI_SLOW, { Size = 10 })
+    if blur then tween(blur, TI_SLOW, { Size = 10 }) end
 
     local steps = {
         { "Initialisation...",      0.2 },
@@ -3010,7 +3012,7 @@ local function revealHub()
     local target = DEFAULT_GAME
     if autoGame ~= DEFAULT_GAME and (hasGlobal() or hasGame(autoGame)) then
         target = autoGame
-        print("[Prism:Auto] Jeu détecté :", autoGame, "(PlaceId", game.PlaceId .. ")")
+        _log()
     end
 
     refreshAllLocks()
@@ -3019,7 +3021,7 @@ local function revealHub()
     main.Visible = true
     tween(mainScale, TI_SPRING, { Scale = 1 })
     tween(veil, TI_SLOW, { BackgroundTransparency = 1 })
-    tween(blur, TI_SLOW, { Size = 10 })
+    if blur then tween(blur, TI_SLOW, { Size = 10 }) end
     selectTab(target, true)
     task.delay(0.5, function() if veil.Parent then veil:Destroy() end end)
 
@@ -3068,4 +3070,4 @@ task.spawn(function()
     end
 end)
 
-print("[" .. HUB_NAME .. "] v" .. VERSION .. " chargé — RightShift pour toggle")
+_log()
