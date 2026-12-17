@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════
---  Mon Hub - Voxel Black (Voksy style)
---  Refonte fluide : sidebar, animations, blur
+--  Prism - Voxel Black v3
+--  UI fluide : ressorts, voiles de fondu, indicateur glissant
 -- ═══════════════════════════════════════════
 
 local Players            = game:GetService("Players")
@@ -16,7 +16,7 @@ local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
 local HUB_NAME  = "Prism"
-local VERSION   = "2.0"
+local VERSION   = "3.0"
 local DISCORD   = "https://discord.gg/tonserveur"
 
 -- ═══════════════ ICÔNES (Roblox asset IDs) ═══════════════
@@ -345,27 +345,36 @@ loadAccess()
 
 -- ═══════════════ PALETTE ═══════════════
 local C = {
-    bg       = Color3.fromRGB(10, 10, 12),
-    bg2      = Color3.fromRGB(14, 14, 18),
-    panel    = Color3.fromRGB(18, 18, 22),
-    panel2   = Color3.fromRGB(22, 22, 28),
-    card     = Color3.fromRGB(26, 26, 32),
-    cardHov  = Color3.fromRGB(34, 34, 42),
-    border   = Color3.fromRGB(40, 40, 50),
-    borderLt = Color3.fromRGB(55, 55, 68),
-    accent   = Color3.fromRGB(235, 235, 245),
-    accent2  = Color3.fromRGB(170, 170, 185),
-    text     = Color3.fromRGB(240, 240, 245),
-    dim      = Color3.fromRGB(120, 120, 135),
-    dim2     = Color3.fromRGB(80, 80, 95),
-    green    = Color3.fromRGB(90, 210, 130),
-    red      = Color3.fromRGB(220, 90, 100),
-    orange   = Color3.fromRGB(230, 168, 90),
+    bg       = Color3.fromRGB(11, 11, 14),
+    bg2      = Color3.fromRGB(15, 15, 19),
+    panel    = Color3.fromRGB(20, 20, 25),
+    panel2   = Color3.fromRGB(27, 27, 34),
+    card     = Color3.fromRGB(21, 21, 27),
+    cardHov  = Color3.fromRGB(29, 29, 37),
+    border   = Color3.fromRGB(42, 42, 54),
+    borderLt = Color3.fromRGB(66, 66, 84),
+    accent   = Color3.fromRGB(236, 236, 246),
+    accent2  = Color3.fromRGB(170, 170, 188),
+    text     = Color3.fromRGB(242, 242, 248),
+    dim      = Color3.fromRGB(122, 122, 140),
+    dim2     = Color3.fromRGB(78, 78, 96),
+    green    = Color3.fromRGB(92, 214, 140),
+    red      = Color3.fromRGB(232, 92, 108),
+    orange   = Color3.fromRGB(236, 170, 92),
+    brand1   = Color3.fromRGB(160, 86, 255),  -- violet
+    brand2   = Color3.fromRGB(255, 104, 200), -- rose
 }
 
-local TI_FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-local TI_MED  = TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local TI_SLOW = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+-- ═══════════════ MOTION ═══════════════
+-- FAST : survols · MED : transitions · SLOW : apparitions
+-- SPRING : rebond léger (Back) pour les pops · SOFT : boucles douces
+local TI_FAST   = TweenInfo.new(0.16, Enum.EasingStyle.Quad,  Enum.EasingDirection.Out)
+local TI_MED    = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TI_SLOW   = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local TI_SPRING = TweenInfo.new(0.42, Enum.EasingStyle.Back,  Enum.EasingDirection.Out)
+local TI_SOFT   = TweenInfo.new(0.35, Enum.EasingStyle.Sine,  Enum.EasingDirection.InOut)
+
+local WIN_W, WIN_H = 700, 470
 
 -- ═══════════════ GAMES + SCRIPTS ═══════════════
 -- `pattern`  : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
@@ -444,6 +453,127 @@ local function padding(parent, px)
     p.PaddingRight  = UDim.new(0, px)
     p.Parent = parent
     return p
+end
+
+local function getScale(obj)
+    local s = obj:FindFirstChild("MotionScale")
+    if not s then
+        s = Instance.new("UIScale")
+        s.Name = "MotionScale"
+        s.Parent = obj
+    end
+    return s
+end
+
+-- Retour tactile : le bouton s'enfonce au clic et rebondit au relâchement
+local function pressable(btn)
+    local sc = getScale(btn)
+    btn.MouseButton1Down:Connect(function() tween(sc, TI_FAST, { Scale = 0.94 }) end)
+    btn.MouseButton1Up:Connect(function() tween(sc, TI_SPRING, { Scale = 1 }) end)
+    btn.MouseLeave:Connect(function() tween(sc, TI_MED, { Scale = 1 }) end)
+end
+
+-- Dégradé de marque violet → rose
+local function brandGradient(parent, rot)
+    local g = Instance.new("UIGradient")
+    g.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.0, C.brand1),
+        ColorSequenceKeypoint.new(0.5, C.brand2),
+        ColorSequenceKeypoint.new(1.0, C.brand1),
+    })
+    g.Rotation = rot or 0
+    g.Parent = parent
+    return g
+end
+
+-- Fait tourner un dégradé en boucle (s'arrête quand l'objet disparaît)
+local function spinGradient(g, period)
+    task.spawn(function()
+        while g.Parent do
+            g.Rotation = 0
+            local t = TweenService:Create(g, TweenInfo.new(period or 3, Enum.EasingStyle.Linear), { Rotation = 360 })
+            t:Play()
+            t.Completed:Wait()
+        end
+    end)
+end
+
+-- Voile opaque posé AU-DESSUS du contenu d'un cadre : permet de faire apparaître /
+-- disparaître tout un panneau (enfants compris) sans CanvasGroup.
+local function makeVeil(frame, startTransparency)
+    local v = Instance.new("Frame")
+    v.Name = "Veil"
+    v.Size = UDim2.fromScale(1, 1)
+    v.BackgroundColor3 = frame.BackgroundColor3
+    v.BackgroundTransparency = startTransparency or 0
+    v.BorderSizePixel = 0
+    v.ZIndex = 500
+    v.Active = false
+    v.Parent = frame
+    local fc = frame:FindFirstChildOfClass("UICorner")
+    if fc then corner(v, fc.CornerRadius.Offset) end
+    return v
+end
+
+-- Apparition : léger zoom avec rebond + fondu du contenu
+local function popIn(frame)
+    local sc = getScale(frame)
+    sc.Scale = 0.9
+    local veil = makeVeil(frame, 0)
+    tween(sc, TI_SPRING, { Scale = 1 })
+    tween(veil, TI_MED, { BackgroundTransparency = 1 })
+    task.delay(0.35, function() if veil.Parent then veil:Destroy() end end)
+end
+
+-- Disparition : le contenu se fond, puis le cadre rétrécit et s'efface (~0.25 s)
+local function popOut(frame)
+    local sc = getScale(frame)
+    local veil = makeVeil(frame, 1)
+    tween(veil, TweenInfo.new(0.1, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
+    task.delay(0.1, function()
+        if not frame.Parent then return end
+        for _, ch in ipairs(frame:GetChildren()) do
+            if ch:IsA("GuiObject") and ch ~= veil then ch.Visible = false end
+        end
+        local st = frame:FindFirstChildOfClass("UIStroke")
+        if st then tween(st, TI_FAST, { Transparency = 1 }) end
+        tween(veil, TI_FAST, { BackgroundTransparency = 1 })
+        tween(frame, TI_FAST, { BackgroundTransparency = 1 })
+        tween(sc, TI_FAST, { Scale = 0.92 })
+    end)
+end
+
+-- Ombre douce : anneaux superposés de plus en plus larges et transparents
+local function softShadow(frame, radius)
+    for i, cfg in ipairs({ {4, 0.82}, {10, 0.9}, {18, 0.95} }) do
+        local s = Instance.new("Frame")
+        s.Name = "Shadow" .. i
+        s.AnchorPoint = Vector2.new(0.5, 0.5)
+        s.Position = UDim2.new(0.5, 0, 0.5, 3)
+        s.Size = UDim2.new(1, cfg[1], 1, cfg[1])
+        s.BackgroundTransparency = 1
+        s.ZIndex = 0
+        s.Parent = frame
+        corner(s, (radius or 12) + cfg[1] / 2)
+        local st = Instance.new("UIStroke")
+        st.Color = Color3.new(0, 0, 0)
+        st.Thickness = cfg[1] / 2
+        st.Transparency = cfg[2]
+        st.Parent = s
+    end
+end
+
+-- Label rapide
+local function label(parent, text, size, color, font, xAlign)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Text = text or ""
+    l.TextSize = size or 12
+    l.TextColor3 = color or C.text
+    l.Font = font or Enum.Font.Gotham
+    l.TextXAlignment = xAlign or Enum.TextXAlignment.Left
+    l.Parent = parent
+    return l
 end
 
 -- ═══════════════ ICÔNES (ImageLabel + fallback dessiné) ═══════════════
@@ -659,9 +789,8 @@ gui.Name = "Prism"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.DisplayOrder = 2147483647 -- au-dessus de tout
+gui.DisplayOrder = 2147483647
 
--- Parent : prioriser gethui() (executor hidden UI), puis CoreGui, puis PlayerGui
 local parented = false
 pcall(function()
     local hui = (gethui and gethui()) or (get_hidden_gui and get_hidden_gui())
@@ -682,37 +811,22 @@ blur.Parent = Lighting
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
-main.Position = UDim2.new(0.5, 0, 0.5, 0)
-main.Size = UDim2.fromOffset(640, 440)
+main.Position = UDim2.fromScale(0.5, 0.5)
+main.Size = UDim2.fromOffset(WIN_W, WIN_H)
 main.BackgroundColor3 = C.bg
 main.BorderSizePixel = 0
 main.Parent = gui
-corner(main, 12)
-stroke(main, C.border, 1, 0.2)
+corner(main, 14)
+stroke(main, C.border, 1, 0.15)
+softShadow(main, 14)
+local mainScale = getScale(main)
 
--- Shadow : double stroke externe pour un halo discret sans asset
-local shadowOuter = Instance.new("Frame")
-shadowOuter.Name = "ShadowOuter"
-shadowOuter.AnchorPoint = Vector2.new(0.5, 0.5)
-shadowOuter.Position = UDim2.fromScale(0.5, 0.5)
-shadowOuter.Size = UDim2.new(1, 6, 1, 6)
-shadowOuter.BackgroundTransparency = 1
-shadowOuter.ZIndex = 0
-shadowOuter.Parent = main
-corner(shadowOuter, 14)
-local shStroke = Instance.new("UIStroke")
-shStroke.Color = Color3.new(0, 0, 0)
-shStroke.Thickness = 3
-shStroke.Transparency = 0.75
-shStroke.Parent = shadowOuter
-
--- ═══════════════ DRAG CUSTOM ═══════════════
+-- ═══════════════ DRAG (lissé) ═══════════════
 local dragging, dragStart, startPos
 local dragZone = Instance.new("Frame")
 dragZone.Name = "DragZone"
-dragZone.Size = UDim2.new(1, 0, 0, 52)
+dragZone.Size = UDim2.new(1, 0, 0, 70)
 dragZone.BackgroundTransparency = 1
-dragZone.ZIndex = 5
 dragZone.Parent = main
 
 dragZone.InputBegan:Connect(function(input)
@@ -723,7 +837,7 @@ dragZone.InputBegan:Connect(function(input)
         startPos = main.Position
     end
 end)
-dragZone.InputEnded:Connect(function(input)
+UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
     or input.UserInputType == Enum.UserInputType.Touch then
         dragging = false
@@ -733,382 +847,347 @@ UserInputService.InputChanged:Connect(function(input)
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
     or input.UserInputType == Enum.UserInputType.Touch) then
         local d = input.Position - dragStart
-        main.Position = UDim2.new(
-            startPos.X.Scale, startPos.X.Offset + d.X,
-            startPos.Y.Scale, startPos.Y.Offset + d.Y
-        )
+        tween(main, TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                                 startPos.Y.Scale, startPos.Y.Offset + d.Y),
+        })
     end
 end)
 
--- ═══════════════ SIDEBAR (gauche) ═══════════════
+-- ═══════════════ SIDEBAR ═══════════════
+local SIDEBAR_W = 196
 local sidebar = Instance.new("Frame")
 sidebar.Name = "Sidebar"
-sidebar.Position = UDim2.new(0, 0, 0, 0)
-sidebar.Size = UDim2.new(0, 170, 1, 0)
+sidebar.Size = UDim2.new(0, SIDEBAR_W, 1, 0)
 sidebar.BackgroundColor3 = C.bg2
 sidebar.BorderSizePixel = 0
 sidebar.Parent = main
-corner(sidebar, 12)
+corner(sidebar, 14)
 
-local sbMask = Instance.new("Frame")
-sbMask.Size = UDim2.new(0, 14, 1, 0)
-sbMask.Position = UDim2.new(1, -14, 0, 0)
+local sbMask = Instance.new("Frame") -- masque l'arrondi côté droit
+sbMask.Size = UDim2.new(0, 16, 1, 0)
+sbMask.Position = UDim2.new(1, -16, 0, 0)
 sbMask.BackgroundColor3 = C.bg2
 sbMask.BorderSizePixel = 0
 sbMask.Parent = sidebar
 
-local sbBorder = Instance.new("Frame")
-sbBorder.Size = UDim2.new(0, 1, 1, -24)
-sbBorder.Position = UDim2.new(1, 0, 0, 12)
-sbBorder.BackgroundColor3 = C.border
-sbBorder.BorderSizePixel = 0
-sbBorder.BackgroundTransparency = 0.5
-sbBorder.Parent = sidebar
+local sbDivider = Instance.new("Frame")
+sbDivider.Size = UDim2.new(0, 1, 1, 0)
+sbDivider.Position = UDim2.new(1, 0, 0, 0)
+sbDivider.BackgroundColor3 = C.border
+sbDivider.BackgroundTransparency = 0.3
+sbDivider.BorderSizePixel = 0
+sbDivider.Parent = sidebar
 
--- Header sidebar (logo + nom)
-local sbHeader = Instance.new("Frame")
-sbHeader.Position = UDim2.new(0, 0, 0, 0)
-sbHeader.Size = UDim2.new(1, 0, 0, 72)
-sbHeader.BackgroundTransparency = 1
-sbHeader.Parent = sidebar
-
+-- Logo : cube au dégradé tournant
 local logo = Instance.new("Frame")
-logo.Position = UDim2.new(0, 18, 0.5, -16)
-logo.Size = UDim2.fromOffset(32, 32)
-logo.BackgroundColor3 = C.accent
+logo.Position = UDim2.fromOffset(18, 19)
+logo.Size = UDim2.fromOffset(36, 36)
+logo.BackgroundColor3 = Color3.new(1, 1, 1)
 logo.BorderSizePixel = 0
-logo.Parent = sbHeader
-corner(logo, 8)
+logo.Parent = sidebar
+corner(logo, 10)
+spinGradient(brandGradient(logo, 45), 4)
 
-local logoInner = Instance.new("Frame")
-logoInner.AnchorPoint = Vector2.new(0.5, 0.5)
-logoInner.Position = UDim2.fromScale(0.5, 0.5)
-logoInner.Size = UDim2.fromOffset(12, 12)
-logoInner.BackgroundColor3 = C.bg
-logoInner.BorderSizePixel = 0
-logoInner.Parent = logo
-corner(logoInner, 3)
+local logoIn = Instance.new("Frame")
+logoIn.AnchorPoint = Vector2.new(0.5, 0.5)
+logoIn.Position = UDim2.fromScale(0.5, 0.5)
+logoIn.Size = UDim2.fromOffset(14, 14)
+logoIn.BackgroundColor3 = C.bg2
+logoIn.BorderSizePixel = 0
+logoIn.Parent = logo
+corner(logoIn, 4)
 
-local sbTitle = Instance.new("TextLabel")
-sbTitle.BackgroundTransparency = 1
-sbTitle.Position = UDim2.new(0, 60, 0, 16)
-sbTitle.Size = UDim2.new(1, -70, 0, 18)
-sbTitle.Text = HUB_NAME
-sbTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-sbTitle.Font = Enum.Font.GothamBold
-sbTitle.TextSize = 15
-sbTitle.TextXAlignment = Enum.TextXAlignment.Left
-sbTitle.Parent = sbHeader
+local sbTitle = label(sidebar, HUB_NAME, 18, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+sbTitle.Position = UDim2.fromOffset(64, 17)
+sbTitle.Size = UDim2.new(1, -74, 0, 20)
+spinGradient(brandGradient(sbTitle, 0), 3)
 
--- Dégradé violet → rose animé sur le nom Prism
-local titleGradient = Instance.new("UIGradient")
-titleGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(160,  80, 255)), -- violet
-    ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 100, 200)), -- rose
-    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(160,  80, 255)), -- violet
-})
-titleGradient.Rotation = 0
-titleGradient.Parent = sbTitle
-
--- Animation : rotation continue du gradient
-task.spawn(function()
-    while sbTitle.Parent do
-        local t = TweenService:Create(
-            titleGradient,
-            TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
-            { Rotation = 360 }
-        )
-        titleGradient.Rotation = 0
-        t:Play()
-        t.Completed:Wait()
-    end
-end)
-
-local sbVer = Instance.new("TextLabel")
-sbVer.BackgroundTransparency = 1
-sbVer.Position = UDim2.new(0, 60, 0, 36)
-sbVer.Size = UDim2.new(1, -70, 0, 14)
-sbVer.Text = "v" .. VERSION .. " · Voxel"
-sbVer.TextColor3 = C.dim
-sbVer.Font = Enum.Font.Gotham
-sbVer.TextSize = 11
-sbVer.TextXAlignment = Enum.TextXAlignment.Left
-sbVer.Parent = sbHeader
+local verPill = Instance.new("TextLabel")
+verPill.Position = UDim2.fromOffset(64, 40)
+verPill.Size = UDim2.fromOffset(50, 16)
+verPill.BackgroundColor3 = C.panel2
+verPill.BorderSizePixel = 0
+verPill.Text = "v" .. VERSION
+verPill.TextColor3 = C.dim
+verPill.Font = Enum.Font.GothamBold
+verPill.TextSize = 10
+verPill.Parent = sidebar
+corner(verPill, 5)
 
 local sbSep = Instance.new("Frame")
-sbSep.Position = UDim2.new(0, 14, 0, 72)
-sbSep.Size = UDim2.new(1, -28, 0, 1)
+sbSep.Position = UDim2.fromOffset(16, 74)
+sbSep.Size = UDim2.new(1, -32, 0, 1)
 sbSep.BackgroundColor3 = C.border
-sbSep.BorderSizePixel = 0
 sbSep.BackgroundTransparency = 0.4
+sbSep.BorderSizePixel = 0
 sbSep.Parent = sidebar
 
--- Liste onglets
-local sbList = Instance.new("ScrollingFrame")
-sbList.Position = UDim2.new(0, 10, 0, 86)
-sbList.Size = UDim2.new(1, -20, 1, -210)
-sbList.BackgroundTransparency = 1
-sbList.BorderSizePixel = 0
-sbList.ScrollBarThickness = 2
-sbList.ScrollBarImageColor3 = C.border
-sbList.CanvasSize = UDim2.new()
-sbList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-sbList.Parent = sidebar
+local gamesLbl = label(sidebar, "JEUX", 10, C.dim2, Enum.Font.GothamBold)
+gamesLbl.Position = UDim2.fromOffset(20, 84)
+gamesLbl.Size = UDim2.new(1, -40, 0, 14)
 
-local sbLayout = Instance.new("UIListLayout")
-sbLayout.Padding = UDim.new(0, 4)
-sbLayout.SortOrder = Enum.SortOrder.LayoutOrder
-sbLayout.Parent = sbList
+-- Liste d'onglets : un holder avec layout + un indicateur qui glisse dessous
+local TAB_H, TAB_GAP = 38, 4
+local tabScroll = Instance.new("ScrollingFrame")
+tabScroll.Position = UDim2.fromOffset(10, 104)
+tabScroll.Size = UDim2.new(1, -20, 1, -(104 + 184))
+tabScroll.BackgroundTransparency = 1
+tabScroll.BorderSizePixel = 0
+tabScroll.ScrollBarThickness = 2
+tabScroll.ScrollBarImageColor3 = C.border
+tabScroll.CanvasSize = UDim2.new()
+tabScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+tabScroll.Parent = sidebar
 
--- Bouton "Mes clés" (au-dessus de Ajouter une clé)
-local myKeysBtn = Instance.new("TextButton")
-myKeysBtn.AnchorPoint = Vector2.new(0, 1)
-myKeysBtn.Position = UDim2.new(0, 10, 1, -104)
-myKeysBtn.Size = UDim2.new(1, -20, 0, 36)
-myKeysBtn.BackgroundColor3 = C.panel
-myKeysBtn.Text = ""
-myKeysBtn.AutoButtonColor = false
-myKeysBtn.BorderSizePixel = 0
-myKeysBtn.Parent = sidebar
-corner(myKeysBtn, 8)
-local myKeysStroke = stroke(myKeysBtn, C.border, 1, 0.4)
+local tabIndicator = Instance.new("Frame")
+tabIndicator.Name = "Indicator"
+tabIndicator.Size = UDim2.new(1, 0, 0, TAB_H)
+tabIndicator.BackgroundColor3 = C.panel2
+tabIndicator.BorderSizePixel = 0
+tabIndicator.ZIndex = 1
+tabIndicator.Visible = false
+tabIndicator.Parent = tabScroll
+corner(tabIndicator, 9)
 
-local myKeysIcBox = Instance.new("Frame")
-myKeysIcBox.BackgroundColor3 = myKeysBtn.BackgroundColor3
-myKeysIcBox.BackgroundTransparency = 1
-myKeysIcBox.Position = UDim2.new(0, 8, 0, 0)
-myKeysIcBox.Size = UDim2.new(0, 28, 1, 0)
-myKeysIcBox.Parent = myKeysBtn
-iconKey_img(myKeysIcBox, C.accent)
+local indBar = Instance.new("Frame")
+indBar.AnchorPoint = Vector2.new(0, 0.5)
+indBar.Position = UDim2.new(0, 0, 0.5, 0)
+indBar.Size = UDim2.fromOffset(3, 18)
+indBar.BackgroundColor3 = Color3.new(1, 1, 1)
+indBar.BorderSizePixel = 0
+indBar.ZIndex = 1
+indBar.Parent = tabIndicator
+corner(indBar, 2)
+spinGradient(brandGradient(indBar, 90), 3)
 
-local myKeysLbl = Instance.new("TextLabel")
-myKeysLbl.BackgroundTransparency = 1
-myKeysLbl.Position = UDim2.new(0, 36, 0, 0)
-myKeysLbl.Size = UDim2.new(1, -46, 1, 0)
-myKeysLbl.Text = "Mes clés"
-myKeysLbl.TextColor3 = C.text
-myKeysLbl.Font = Enum.Font.GothamSemibold
-myKeysLbl.TextSize = 12
-myKeysLbl.TextXAlignment = Enum.TextXAlignment.Left
-myKeysLbl.Parent = myKeysBtn
+local tabHolder = Instance.new("Frame")
+tabHolder.Size = UDim2.new(1, 0, 0, 0)
+tabHolder.AutomaticSize = Enum.AutomaticSize.Y
+tabHolder.BackgroundTransparency = 1
+tabHolder.ZIndex = 2
+tabHolder.Parent = tabScroll
 
-myKeysBtn.MouseEnter:Connect(function()
-    tween(myKeysBtn, TI_FAST, { BackgroundColor3 = C.cardHov })
-    tween(myKeysStroke, TI_FAST, { Transparency = 0.1 })
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.Padding = UDim.new(0, TAB_GAP)
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+tabLayout.Parent = tabHolder
+
+local function moveIndicator(index, instant)
+    if not index then tabIndicator.Visible = false; return end
+    local pos = UDim2.new(0, 0, 0, (index - 1) * (TAB_H + TAB_GAP))
+    if instant or not tabIndicator.Visible then
+        tabIndicator.Position = pos
+        tabIndicator.Visible = true
+        local s = getScale(tabIndicator)
+        s.Scale = 0.92
+        tween(s, TI_SPRING, { Scale = 1 })
+    else
+        tween(tabIndicator, TI_SPRING, { Position = pos })
+    end
+end
+
+-- ═══════════════ BAS DE SIDEBAR : profil + actions ═══════════════
+local profile = Instance.new("Frame")
+profile.AnchorPoint = Vector2.new(0, 1)
+profile.Position = UDim2.new(0, 10, 1, -128)
+profile.Size = UDim2.new(1, -20, 0, 48)
+profile.BackgroundColor3 = C.panel
+profile.BorderSizePixel = 0
+profile.Parent = sidebar
+corner(profile, 10)
+stroke(profile, C.border, 1, 0.5)
+
+local avatar = Instance.new("ImageLabel")
+avatar.Position = UDim2.fromOffset(8, 8)
+avatar.Size = UDim2.fromOffset(32, 32)
+avatar.BackgroundColor3 = C.panel2
+avatar.BorderSizePixel = 0
+avatar.Parent = profile
+corner(avatar, 16)
+task.spawn(function()
+    local ok, img = pcall(function()
+        return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+    end)
+    if ok and img then avatar.Image = img end
 end)
-myKeysBtn.MouseLeave:Connect(function()
-    tween(myKeysBtn, TI_FAST, { BackgroundColor3 = C.panel })
-    tween(myKeysStroke, TI_FAST, { Transparency = 0.4 })
-end)
+
+local profName = label(profile, player.DisplayName, 12, C.text, Enum.Font.GothamBold)
+profName.Position = UDim2.fromOffset(48, 8)
+profName.Size = UDim2.new(1, -56, 0, 16)
+profName.TextTruncate = Enum.TextTruncate.AtEnd
+
+local profileStatus = label(profile, "Aucun accès", 10, C.dim, Enum.Font.Gotham)
+profileStatus.Position = UDim2.fromOffset(48, 25)
+profileStatus.Size = UDim2.new(1, -56, 0, 14)
+profileStatus.TextTruncate = Enum.TextTruncate.AtEnd
+
+local function updateProfileStatus()
+    if hasGlobal() then
+        profileStatus.Text = "Global · " .. formatExpiry(access.global)
+        profileStatus.TextColor3 = (expiryLevel(access.global) == "warn") and C.orange or C.green
+    else
+        local n = 0
+        for _, e in pairs(access.games) do if stillValid(e) then n = n + 1 end end
+        if n > 0 then
+            profileStatus.Text = n .. " jeu" .. (n > 1 and "x" or "") .. " débloqué" .. (n > 1 and "s" or "")
+            profileStatus.TextColor3 = C.green
+        else
+            profileStatus.Text = "Aucun accès"
+            profileStatus.TextColor3 = C.dim
+        end
+    end
+end
+
+-- Bouton d'action de la sidebar (icône + texte, survol + press)
+local function sideButton(text, posY, drawIcon, iconColor)
+    local b = Instance.new("TextButton")
+    b.AnchorPoint = Vector2.new(0, 1)
+    b.Position = UDim2.new(0, 10, 1, posY)
+    b.Size = UDim2.new(1, -20, 0, 34)
+    b.BackgroundColor3 = C.panel
+    b.BackgroundTransparency = 1
+    b.Text = ""
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.Parent = sidebar
+    corner(b, 9)
+
+    local ib = Instance.new("Frame")
+    ib.BackgroundTransparency = 1
+    ib.Position = UDim2.fromOffset(6, 0)
+    ib.Size = UDim2.new(0, 28, 1, 0)
+    ib.Parent = b
+    drawIcon(ib, iconColor or C.dim)
+
+    local l = label(b, text, 12, C.dim, Enum.Font.GothamSemibold)
+    l.Position = UDim2.fromOffset(38, 0)
+    l.Size = UDim2.new(1, -44, 1, 0)
+
+    b.MouseEnter:Connect(function()
+        tween(b, TI_FAST, { BackgroundTransparency = 0 })
+        tween(l, TI_FAST, { TextColor3 = C.text })
+    end)
+    b.MouseLeave:Connect(function()
+        tween(b, TI_FAST, { BackgroundTransparency = 1 })
+        tween(l, TI_FAST, { TextColor3 = C.dim })
+    end)
+    pressable(b)
+    return b, l
+end
+
+local myKeysBtn            = sideButton("Mes clés",        -86, iconKey_img,     C.accent)
+local addKeyBtn            = sideButton("Ajouter une clé", -48, iconPlus,        C.accent)
+local discordBtn, dcLbl    = sideButton("Discord",         -10, iconDiscord_img, Color3.fromRGB(135, 145, 240))
+
 myKeysBtn.MouseButton1Click:Connect(function() showMyKeysDialog() end)
-
--- Bouton "+ Ajouter une clé" (au-dessus du Discord)
-local addKeyBtn = Instance.new("TextButton")
-addKeyBtn.AnchorPoint = Vector2.new(0, 1)
-addKeyBtn.Position = UDim2.new(0, 10, 1, -62)
-addKeyBtn.Size = UDim2.new(1, -20, 0, 36)
-addKeyBtn.BackgroundColor3 = C.panel
-addKeyBtn.Text = ""
-addKeyBtn.AutoButtonColor = false
-addKeyBtn.BorderSizePixel = 0
-addKeyBtn.Parent = sidebar
-corner(addKeyBtn, 8)
-local addKeyStroke = stroke(addKeyBtn, C.border, 1, 0.4)
-
-local addPlusBox = Instance.new("Frame")
-addPlusBox.BackgroundTransparency = 1
-addPlusBox.Position = UDim2.new(0, 8, 0, 0)
-addPlusBox.Size = UDim2.new(0, 28, 1, 0)
-addPlusBox.Parent = addKeyBtn
-iconPlus(addPlusBox, C.accent)
-
-local addLbl = Instance.new("TextLabel")
-addLbl.BackgroundTransparency = 1
-addLbl.Position = UDim2.new(0, 36, 0, 0)
-addLbl.Size = UDim2.new(1, -46, 1, 0)
-addLbl.Text = "Ajouter une clé"
-addLbl.TextColor3 = C.text
-addLbl.Font = Enum.Font.GothamSemibold
-addLbl.TextSize = 12
-addLbl.TextXAlignment = Enum.TextXAlignment.Left
-addLbl.Parent = addKeyBtn
-
-addKeyBtn.MouseEnter:Connect(function()
-    tween(addKeyBtn, TI_FAST, { BackgroundColor3 = C.cardHov })
-    tween(addKeyStroke, TI_FAST, { Transparency = 0.1 })
-end)
-addKeyBtn.MouseLeave:Connect(function()
-    tween(addKeyBtn, TI_FAST, { BackgroundColor3 = C.panel })
-    tween(addKeyStroke, TI_FAST, { Transparency = 0.4 })
-end)
-
--- Footer sidebar (Discord)
-local sbFooter = Instance.new("Frame")
-sbFooter.AnchorPoint = Vector2.new(0, 1)
-sbFooter.Position = UDim2.new(0, 10, 1, -10)
-sbFooter.Size = UDim2.new(1, -20, 0, 44)
-sbFooter.BackgroundColor3 = C.panel
-sbFooter.BorderSizePixel = 0
-sbFooter.Parent = sidebar
-corner(sbFooter, 8)
-stroke(sbFooter, C.border, 1, 0.4)
-
-local discordBtn = Instance.new("TextButton")
-discordBtn.BackgroundTransparency = 1
-discordBtn.Size = UDim2.new(1, 0, 1, 0)
-discordBtn.Text = ""
-discordBtn.Parent = sbFooter
-
-local dcIconBox = Instance.new("Frame")
-dcIconBox.BackgroundTransparency = 1
-dcIconBox.Position = UDim2.new(0, 8, 0, 0)
-dcIconBox.Size = UDim2.new(0, 28, 1, 0)
-dcIconBox.Parent = discordBtn
-iconDiscord_img(dcIconBox, Color3.fromRGB(135, 145, 240))  -- violet Discord
-
-local dcLbl = Instance.new("TextLabel")
-dcLbl.BackgroundTransparency = 1
-dcLbl.Position = UDim2.new(0, 40, 0, 4)
-dcLbl.Size = UDim2.new(1, -50, 0, 16)
-dcLbl.Text = "Discord"
-dcLbl.TextColor3 = C.text
-dcLbl.Font = Enum.Font.GothamBold
-dcLbl.TextSize = 12
-dcLbl.TextXAlignment = Enum.TextXAlignment.Left
-dcLbl.Parent = discordBtn
-
-local dcSub = Instance.new("TextLabel")
-dcSub.BackgroundTransparency = 1
-dcSub.Position = UDim2.new(0, 40, 0, 22)
-dcSub.Size = UDim2.new(1, -50, 0, 14)
-dcSub.Text = "Copier le lien"
-dcSub.TextColor3 = C.dim
-dcSub.Font = Enum.Font.Gotham
-dcSub.TextSize = 10
-dcSub.TextXAlignment = Enum.TextXAlignment.Left
-dcSub.Parent = discordBtn
-
-discordBtn.MouseEnter:Connect(function()
-    tween(sbFooter, TI_FAST, { BackgroundColor3 = C.cardHov })
-end)
-discordBtn.MouseLeave:Connect(function()
-    tween(sbFooter, TI_FAST, { BackgroundColor3 = C.panel })
+addKeyBtn.MouseButton1Click:Connect(function()
+    showKeyDialog({
+        title = "Ajouter une clé",
+        sub   = "Clé globale ou clé d'un jeu spécifique",
+    }, function()
+        refreshAllLocks()
+        render()
+    end)
 end)
 discordBtn.MouseButton1Click:Connect(function()
     pcall(function() setclipboard(DISCORD) end)
-    dcSub.Text = "Copié !"
-    task.delay(1.5, function()
-        if dcSub and dcSub.Parent then dcSub.Text = "Copier le lien" end
-    end)
+    dcLbl.Text = "Lien copié !"
+    task.delay(1.5, function() if dcLbl.Parent then dcLbl.Text = "Discord" end end)
 end)
 
--- ═══════════════ ZONE DROITE (content) ═══════════════
+-- ═══════════════ ZONE DROITE ═══════════════
 local right = Instance.new("Frame")
 right.Name = "Right"
-right.Position = UDim2.new(0, 170, 0, 0)
-right.Size = UDim2.new(1, -170, 1, 0)
+right.Position = UDim2.new(0, SIDEBAR_W, 0, 0)
+right.Size = UDim2.new(1, -SIDEBAR_W, 1, 0)
 right.BackgroundTransparency = 1
 right.Parent = main
 
--- Top bar (titre page + fermer)
-local topBar = Instance.new("Frame")
-topBar.Position = UDim2.new(0, 0, 0, 0)
-topBar.Size = UDim2.new(1, 0, 0, 56)
-topBar.BackgroundTransparency = 1
-topBar.Parent = right
+local pageTitle = label(right, DEFAULT_GAME, 21, C.text, Enum.Font.GothamBold)
+pageTitle.Position = UDim2.fromOffset(24, 16)
+pageTitle.Size = UDim2.new(1, -130, 0, 26)
 
-local pageTitle = Instance.new("TextLabel")
-pageTitle.BackgroundTransparency = 1
-pageTitle.Position = UDim2.new(0, 20, 0, 14)
-pageTitle.Size = UDim2.new(1, -120, 0, 20)
-pageTitle.Text = DEFAULT_GAME
-pageTitle.TextColor3 = C.text
-pageTitle.Font = Enum.Font.GothamBold
-pageTitle.TextSize = 18
-pageTitle.TextXAlignment = Enum.TextXAlignment.Left
-pageTitle.Parent = topBar
+local pageSub = label(right, "", 11, C.dim, Enum.Font.Gotham)
+pageSub.Position = UDim2.fromOffset(24, 43)
+pageSub.Size = UDim2.new(1, -130, 0, 14)
 
-local pageSub = Instance.new("TextLabel")
-pageSub.BackgroundTransparency = 1
-pageSub.Position = UDim2.new(0, 20, 0, 34)
-pageSub.Size = UDim2.new(1, -120, 0, 14)
-pageSub.Text = "0 scripts"
-pageSub.TextColor3 = C.dim
-pageSub.Font = Enum.Font.Gotham
-pageSub.TextSize = 11
-pageSub.TextXAlignment = Enum.TextXAlignment.Left
-pageSub.Parent = topBar
-
--- Bouton minimiser
-local minBtn = Instance.new("TextButton")
-minBtn.AnchorPoint = Vector2.new(1, 0.5)
-minBtn.Position = UDim2.new(1, -54, 0.5, 0)
-minBtn.Size = UDim2.fromOffset(28, 28)
-minBtn.BackgroundColor3 = C.panel
-minBtn.Text = "–"
-minBtn.TextColor3 = C.dim
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 16
-minBtn.BorderSizePixel = 0
-minBtn.AutoButtonColor = false
-minBtn.Parent = topBar
-corner(minBtn, 6)
-
--- Bouton fermer
-local closeBtn = Instance.new("TextButton")
-closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -20, 0.5, 0)
-closeBtn.Size = UDim2.fromOffset(28, 28)
-closeBtn.BackgroundColor3 = C.panel
-closeBtn.Text = "X"
-closeBtn.TextColor3 = C.dim
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 12
-closeBtn.BorderSizePixel = 0
-closeBtn.AutoButtonColor = false
-closeBtn.Parent = topBar
-corner(closeBtn, 6)
-
-for _, btn in ipairs({ minBtn, closeBtn }) do
-    local hoverCol = btn == closeBtn and C.red or C.cardHov
-    btn.MouseEnter:Connect(function()
-        tween(btn, TI_FAST, { BackgroundColor3 = hoverCol })
-        tween(btn, TI_FAST, { TextColor3 = C.text })
-    end)
-    btn.MouseLeave:Connect(function()
-        tween(btn, TI_FAST, { BackgroundColor3 = C.panel })
-        tween(btn, TI_FAST, { TextColor3 = C.dim })
-    end)
+-- Boutons fenêtre (icônes dessinées)
+local function winButton(posX, drawFn, hoverCol)
+    local b = Instance.new("TextButton")
+    b.AnchorPoint = Vector2.new(1, 0)
+    b.Position = UDim2.new(1, posX, 0, 18)
+    b.Size = UDim2.fromOffset(30, 30)
+    b.BackgroundColor3 = C.panel
+    b.Text = ""
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.ZIndex = 3
+    b.Parent = right
+    corner(b, 8)
+    local parts = drawFn(b)
+    local function tint(col) for _, p in ipairs(parts) do tween(p, TI_FAST, { BackgroundColor3 = col }) end end
+    b.MouseEnter:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = hoverCol }); tint(C.text) end)
+    b.MouseLeave:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = C.panel }); tint(C.dim) end)
+    pressable(b)
+    return b
 end
+local function lineBar(parent, w, h, rot)
+    local f = Instance.new("Frame")
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.Position = UDim2.fromScale(0.5, 0.5)
+    f.Size = UDim2.fromOffset(w, h)
+    f.Rotation = rot or 0
+    f.BackgroundColor3 = C.dim
+    f.BorderSizePixel = 0
+    f.ZIndex = 4
+    f.Parent = parent
+    corner(f, 1)
+    return f
+end
+local closeBtn = winButton(-20, function(b) return { lineBar(b, 12, 2, 45), lineBar(b, 12, 2, -45) } end, C.red)
+local minBtn   = winButton(-56, function(b) return { lineBar(b, 12, 2, 0) } end, C.cardHov)
 
--- ═══════════════ BARRE DE RECHERCHE ═══════════════
+-- ═══════════════ RECHERCHE ═══════════════
 local searchBar = Instance.new("Frame")
-searchBar.Position = UDim2.new(0, 20, 0, 60)
+searchBar.Position = UDim2.fromOffset(20, 76)
 searchBar.Size = UDim2.new(1, -40, 0, 38)
 searchBar.BackgroundColor3 = C.panel
 searchBar.BorderSizePixel = 0
 searchBar.Parent = right
-corner(searchBar, 8)
+corner(searchBar, 10)
 local searchStroke = stroke(searchBar, C.border, 1, 0.4)
 
-local searchIcon = Instance.new("TextLabel")
-searchIcon.BackgroundTransparency = 1
-searchIcon.Position = UDim2.new(0, 14, 0, 0)
-searchIcon.Size = UDim2.new(0, 20, 1, 0)
-searchIcon.Text = "Q"
-searchIcon.TextColor3 = C.dim
-searchIcon.Font = Enum.Font.GothamBold
-searchIcon.TextSize = 13
-searchIcon.Parent = searchBar
+-- Loupe dessinée : anneau + manche
+local mag = Instance.new("Frame")
+mag.Position = UDim2.fromOffset(12, 11)
+mag.Size = UDim2.fromOffset(16, 16)
+mag.BackgroundTransparency = 1
+mag.Parent = searchBar
+local magRing = Instance.new("Frame")
+magRing.Position = UDim2.fromOffset(0, 0)
+magRing.Size = UDim2.fromOffset(11, 11)
+magRing.BackgroundTransparency = 1
+magRing.Parent = mag
+corner(magRing, 6)
+local magStroke = stroke(magRing, C.dim, 2, 0)
+local magHandle = Instance.new("Frame")
+magHandle.AnchorPoint = Vector2.new(0.5, 0.5)
+magHandle.Position = UDim2.fromOffset(12.5, 12.5)
+magHandle.Size = UDim2.fromOffset(6, 2)
+magHandle.Rotation = 45
+magHandle.BackgroundColor3 = C.dim
+magHandle.BorderSizePixel = 0
+magHandle.Parent = mag
 
 local searchBox = Instance.new("TextBox")
 searchBox.BackgroundTransparency = 1
-searchBox.Position = UDim2.new(0, 40, 0, 0)
-searchBox.Size = UDim2.new(1, -52, 1, 0)
+searchBox.Position = UDim2.fromOffset(38, 0)
+searchBox.Size = UDim2.new(1, -50, 1, 0)
 searchBox.Text = ""
 searchBox.PlaceholderText = "Rechercher un script..."
 searchBox.TextColor3 = C.text
-searchBox.PlaceholderColor3 = C.dim
+searchBox.PlaceholderColor3 = C.dim2
 searchBox.Font = Enum.Font.Gotham
 searchBox.TextSize = 13
 searchBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -1116,16 +1195,22 @@ searchBox.ClearTextOnFocus = false
 searchBox.Parent = searchBar
 
 searchBox.Focused:Connect(function()
-    tween(searchStroke, TI_FAST, { Color = C.borderLt, Transparency = 0 })
+    tween(searchStroke, TI_FAST, { Color = C.brand1, Transparency = 0.2 })
+    tween(searchBar, TI_FAST, { BackgroundColor3 = C.panel2 })
+    tween(magStroke, TI_FAST, { Color = C.text })
+    tween(magHandle, TI_FAST, { BackgroundColor3 = C.text })
 end)
 searchBox.FocusLost:Connect(function()
     tween(searchStroke, TI_FAST, { Color = C.border, Transparency = 0.4 })
+    tween(searchBar, TI_FAST, { BackgroundColor3 = C.panel })
+    tween(magStroke, TI_FAST, { Color = C.dim })
+    tween(magHandle, TI_FAST, { BackgroundColor3 = C.dim })
 end)
 
--- ═══════════════ CONTENU (cards) ═══════════════
+-- ═══════════════ CONTENU ═══════════════
 local content = Instance.new("ScrollingFrame")
-content.Position = UDim2.new(0, 20, 0, 110)
-content.Size = UDim2.new(1, -40, 1, -125)
+content.Position = UDim2.fromOffset(20, 126)
+content.Size = UDim2.new(1, -40, 1, -140)
 content.BackgroundTransparency = 1
 content.BorderSizePixel = 0
 content.ScrollBarThickness = 3
@@ -1141,15 +1226,16 @@ contentLayout.SortOrder = Enum.SortOrder.LayoutOrder
 contentLayout.Parent = content
 
 local contentPad = Instance.new("UIPadding")
+contentPad.PaddingTop = UDim.new(0, 2)
 contentPad.PaddingBottom = UDim.new(0, 10)
-contentPad.PaddingRight = UDim.new(0, 4)
+contentPad.PaddingLeft = UDim.new(0, 2)
+contentPad.PaddingRight = UDim.new(0, 6)
 contentPad.Parent = content
 
--- ═══════════════ BOUTON ROUVRIR (flottant + draggable) ═══════════════
+-- ═══════════════ BOUTON ROUVRIR (flottant, draggable, halo pulsé) ═══════════════
 local reopen = Instance.new("TextButton")
-reopen.AnchorPoint = Vector2.new(0, 0)
-reopen.Position = UDim2.new(0, 20, 0, 20)
-reopen.Size = UDim2.fromOffset(48, 48)
+reopen.Position = UDim2.fromOffset(20, 20)
+reopen.Size = UDim2.fromOffset(50, 50)
 reopen.BackgroundColor3 = C.bg
 reopen.Text = ""
 reopen.Visible = false
@@ -1157,17 +1243,18 @@ reopen.BorderSizePixel = 0
 reopen.AutoButtonColor = false
 reopen.Active = true
 reopen.Parent = gui
-corner(reopen, 12)
+corner(reopen, 14)
 local reStroke = stroke(reopen, C.border, 1, 0.2)
 
 local reIcon = Instance.new("Frame")
 reIcon.AnchorPoint = Vector2.new(0.5, 0.5)
 reIcon.Position = UDim2.fromScale(0.5, 0.5)
-reIcon.Size = UDim2.fromOffset(22, 22)
-reIcon.BackgroundColor3 = C.accent
+reIcon.Size = UDim2.fromOffset(24, 24)
+reIcon.BackgroundColor3 = Color3.new(1, 1, 1)
 reIcon.BorderSizePixel = 0
 reIcon.Parent = reopen
-corner(reIcon, 6)
+corner(reIcon, 7)
+spinGradient(brandGradient(reIcon, 45), 3)
 
 local reIconIn = Instance.new("Frame")
 reIconIn.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1176,42 +1263,45 @@ reIconIn.Size = UDim2.fromOffset(9, 9)
 reIconIn.BackgroundColor3 = C.bg
 reIconIn.BorderSizePixel = 0
 reIconIn.Parent = reIcon
-corner(reIconIn, 2)
+corner(reIconIn, 3)
 
--- Dégradé violet → rose animé sur le cube du bouton rouvrir
-local reGradient = Instance.new("UIGradient")
-reGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(160,  80, 255)),
-    ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 100, 200)),
-    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(160,  80, 255)),
-})
-reGradient.Rotation = 0
-reGradient.Parent = reIcon
+-- Halo : un anneau qui s'élargit et s'efface en boucle tant que le bouton est visible
+local halo = Instance.new("Frame")
+halo.AnchorPoint = Vector2.new(0.5, 0.5)
+halo.Position = UDim2.fromScale(0.5, 0.5)
+halo.Size = UDim2.fromScale(1, 1)
+halo.BackgroundTransparency = 1
+halo.ZIndex = 0
+halo.Parent = reopen
+corner(halo, 16)
+local haloStroke = stroke(halo, C.brand1, 2, 1)
 task.spawn(function()
-    while reIcon.Parent do
-        local t = TweenService:Create(reGradient,
-            TweenInfo.new(3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut),
-            { Rotation = 360 })
-        reGradient.Rotation = 0
-        t:Play()
-        t.Completed:Wait()
+    while reopen.Parent do
+        if reopen.Visible then
+            halo.Size = UDim2.fromScale(1, 1)
+            haloStroke.Transparency = 0.2
+            tween(halo, TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(1, 22, 1, 22) })
+            tween(haloStroke, TweenInfo.new(1.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 })
+            task.wait(1.8)
+        else
+            task.wait(0.5)
+        end
     end
 end)
 
+local reScale = getScale(reopen)
 reopen.MouseEnter:Connect(function()
-    tween(reopen, TI_FAST, { BackgroundColor3 = C.cardHov, Size = UDim2.fromOffset(52, 52) })
-    tween(reStroke, TI_FAST, { Transparency = 0 })
+    tween(reScale, TI_SPRING, { Scale = 1.08 })
+    tween(reStroke, TI_FAST, { Color = C.brand1, Transparency = 0 })
 end)
 reopen.MouseLeave:Connect(function()
-    tween(reopen, TI_FAST, { BackgroundColor3 = C.bg, Size = UDim2.fromOffset(48, 48) })
-    tween(reStroke, TI_FAST, { Transparency = 0.2 })
+    tween(reScale, TI_MED, { Scale = 1 })
+    tween(reStroke, TI_FAST, { Color = C.border, Transparency = 0.2 })
 end)
 
--- Drag du bouton rouvrir
-do
+do -- drag du bouton rouvrir (un drag ne déclenche pas l'ouverture)
     local dragging2, dragStart2, startPos2 = false, nil, nil
     reopen:SetAttribute("_didDrag", false)
-
     reopen.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
@@ -1221,7 +1311,7 @@ do
             reopen:SetAttribute("_didDrag", false)
         end
     end)
-    reopen.InputEnded:Connect(function(input)
+    UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
             dragging2 = false
@@ -1232,20 +1322,18 @@ do
         or input.UserInputType == Enum.UserInputType.Touch) then
             local d = input.Position - dragStart2
             if d.Magnitude > 4 then reopen:SetAttribute("_didDrag", true) end
-            reopen.Position = UDim2.new(
-                startPos2.X.Scale, startPos2.X.Offset + d.X,
-                startPos2.Y.Scale, startPos2.Y.Offset + d.Y
-            )
+            reopen.Position = UDim2.new(startPos2.X.Scale, startPos2.X.Offset + d.X,
+                                        startPos2.Y.Scale, startPos2.Y.Offset + d.Y)
         end
     end)
 end
 
--- ═══════════════ TOASTS (notifications bas-droite) ═══════════════
+-- ═══════════════ TOASTS ═══════════════
 local toastHolder = Instance.new("Frame")
 toastHolder.Name = "Toasts"
 toastHolder.AnchorPoint = Vector2.new(1, 1)
-toastHolder.Position = UDim2.new(1, -16, 1, -16)
-toastHolder.Size = UDim2.new(0, 300, 1, -32)
+toastHolder.Position = UDim2.new(1, -18, 1, -18)
+toastHolder.Size = UDim2.new(0, 300, 1, -36)
 toastHolder.BackgroundTransparency = 1
 toastHolder.Parent = gui
 
@@ -1262,68 +1350,60 @@ local function showToast(title, body, accentColor, duration)
     duration = duration or 4
     toastOrder = toastOrder + 1
 
+    -- Le slot suit le layout ; la carte intérieure glisse librement dedans
+    local slot = Instance.new("Frame")
+    slot.Size = UDim2.new(1, 0, 0, 62)
+    slot.BackgroundTransparency = 1
+    slot.LayoutOrder = toastOrder
+    slot.ClipsDescendants = false
+    slot.Parent = toastHolder
+
     local toast = Instance.new("Frame")
-    toast.Size = UDim2.new(1, 0, 0, 56)
+    toast.Size = UDim2.fromScale(1, 1)
+    toast.Position = UDim2.new(1, 40, 0, 0)
     toast.BackgroundColor3 = C.panel
     toast.BorderSizePixel = 0
-    toast.LayoutOrder = toastOrder
-    toast.BackgroundTransparency = 1
-    toast.Parent = toastHolder
-    corner(toast, 8)
-    local ts = stroke(toast, C.border, 1, 0.3)
+    toast.Parent = slot
+    corner(toast, 12)
+    stroke(toast, C.border, 1, 0.3)
 
-    -- Barre accent à gauche
-    local bar = Instance.new("Frame")
-    bar.Position = UDim2.new(0, 0, 0, 8)
-    bar.Size = UDim2.fromOffset(3, 40)
-    bar.BackgroundColor3 = accentColor
-    bar.BorderSizePixel = 0
-    bar.BackgroundTransparency = 1
-    bar.Parent = toast
-    corner(bar, 2)
+    local dot = Instance.new("Frame")
+    dot.Position = UDim2.fromOffset(14, 16)
+    dot.Size = UDim2.fromOffset(8, 8)
+    dot.BackgroundColor3 = accentColor
+    dot.BorderSizePixel = 0
+    dot.Parent = toast
+    corner(dot, 4)
 
-    local titleLbl = Instance.new("TextLabel")
-    titleLbl.BackgroundTransparency = 1
-    titleLbl.Position = UDim2.new(0, 14, 0, 10)
-    titleLbl.Size = UDim2.new(1, -24, 0, 16)
-    titleLbl.Text = title
-    titleLbl.TextColor3 = C.text
-    titleLbl.TextTransparency = 1
-    titleLbl.Font = Enum.Font.GothamBold
-    titleLbl.TextSize = 13
-    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-    titleLbl.Parent = toast
+    local t = label(toast, title, 13, C.text, Enum.Font.GothamBold)
+    t.Position = UDim2.fromOffset(30, 10)
+    t.Size = UDim2.new(1, -40, 0, 18)
+    local b = label(toast, body or "", 11, C.dim, Enum.Font.Gotham)
+    b.Position = UDim2.fromOffset(30, 29)
+    b.Size = UDim2.new(1, -40, 0, 16)
+    b.TextTruncate = Enum.TextTruncate.AtEnd
 
-    local bodyLbl = Instance.new("TextLabel")
-    bodyLbl.BackgroundTransparency = 1
-    bodyLbl.Position = UDim2.new(0, 14, 0, 28)
-    bodyLbl.Size = UDim2.new(1, -24, 0, 18)
-    bodyLbl.Text = body or ""
-    bodyLbl.TextColor3 = C.dim
-    bodyLbl.TextTransparency = 1
-    bodyLbl.Font = Enum.Font.Gotham
-    bodyLbl.TextSize = 11
-    bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
-    bodyLbl.TextWrapped = true
-    bodyLbl.Parent = toast
+    -- Barre de progression qui se vide pendant la durée d'affichage
+    local prog = Instance.new("Frame")
+    prog.AnchorPoint = Vector2.new(0, 1)
+    prog.Position = UDim2.new(0, 12, 1, -6)
+    prog.Size = UDim2.new(1, -24, 0, 2)
+    prog.BackgroundColor3 = accentColor
+    prog.BackgroundTransparency = 0.3
+    prog.BorderSizePixel = 0
+    prog.Parent = toast
+    corner(prog, 1)
 
-    -- Entrée (slide + fade)
-    toast.Position = UDim2.new(1, 0, 0, 0)
-    tween(toast, TI_MED, { BackgroundTransparency = 0 })
-    tween(ts, TI_MED, { Transparency = 0.3 })
-    tween(bar, TI_MED, { BackgroundTransparency = 0 })
-    tween(titleLbl, TI_MED, { TextTransparency = 0 })
-    tween(bodyLbl, TI_MED, { TextTransparency = 0 })
+    tween(toast, TI_SPRING, { Position = UDim2.new(0, 0, 0, 0) })
+    tween(prog, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) })
 
     task.delay(duration, function()
-        if not toast.Parent then return end
-        tween(toast, TI_MED, { BackgroundTransparency = 1 })
-        tween(ts, TI_MED, { Transparency = 1 })
-        tween(bar, TI_MED, { BackgroundTransparency = 1 })
-        tween(titleLbl, TI_MED, { TextTransparency = 1 })
-        tween(bodyLbl, TI_MED, { TextTransparency = 1 })
+        if not slot.Parent then return end
+        tween(toast, TI_MED, { Position = UDim2.new(1, 40, 0, 0) })
+        task.wait(0.25)
+        tween(slot, TI_MED, { Size = UDim2.new(1, 0, 0, 0) })
         task.wait(0.3)
-        toast:Destroy()
+        slot:Destroy()
     end)
 end
 
@@ -1333,116 +1413,105 @@ local searchQuery = ""
 local keySaved    = false
 local tabButtons  = {}
 
-
 -- ═══════════════ CARD SCRIPT ═══════════════
-local function addScriptCard(name, desc, gameName, url, index, settingsType)
+-- Apparition décalée : chaque card arrive un peu après la précédente
+local function staggerIn(frame, index)
+    local sc = getScale(frame)
+    sc.Scale = 0.96
+    local veil = makeVeil(frame, 0)
+    veil.BackgroundColor3 = C.bg
+    task.delay((index or 0) * 0.045, function()
+        if not frame.Parent then return end
+        tween(sc, TI_SPRING, { Scale = 1 })
+        tween(veil, TI_MED, { BackgroundTransparency = 1 })
+        task.delay(0.35, function() if veil.Parent then veil:Destroy() end end)
+    end)
+end
+
+local function primaryButton(parent, text, w, h)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(w, h)
+    b.BackgroundColor3 = C.accent
+    b.Text = text
+    b.TextColor3 = C.bg
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 12
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.ZIndex = 3
+    b.Parent = parent
+    corner(b, 9)
+    b.MouseEnter:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = Color3.new(1, 1, 1) }) end)
+    b.MouseLeave:Connect(function() tween(b, TI_FAST, { BackgroundColor3 = C.accent }) end)
+    pressable(b)
+    return b
+end
+
+local function addScriptCard(s, gameData, index)
+    local name, desc, gameName, url, settingsType = s.name, s.desc, gameData.name, s.url, s.settings
+
     local card = Instance.new("Frame")
-    card.Size = UDim2.new(1, -4, 0, 62)
+    card.Size = UDim2.new(1, 0, 0, 66)
     card.BackgroundColor3 = C.card
-    card.BackgroundTransparency = 1
     card.BorderSizePixel = 0
-    card.ClipsDescendants = true
+    card.LayoutOrder = index
     card.Parent = content
-    corner(card, 8)
-    local cStroke = stroke(card, C.border, 1, 1)
+    corner(card, 12)
+    local cStroke = stroke(card, C.border, 1, 0.45)
 
-    -- Entrée staggered (fade + slide)
-    local origPos = card.Position
-    card.Position = origPos + UDim2.fromOffset(20, 0)
-    task.delay((index or 0) * 0.04, function()
-        tween(card, TI_MED, { BackgroundTransparency = 0, Position = origPos })
-        tween(cStroke, TI_MED, { Transparency = 0.5 })
-    end)
+    -- Survol (détecteur transparent sous les boutons)
+    local hover = Instance.new("TextButton")
+    hover.Size = UDim2.fromScale(1, 1)
+    hover.BackgroundTransparency = 1
+    hover.Text = ""
+    hover.AutoButtonColor = false
+    hover.ZIndex = 1
+    hover.Parent = card
 
-    -- Icone à gauche
-    local iconBox = Instance.new("Frame")
-    iconBox.Position = UDim2.new(0, 12, 0.5, -18)
-    iconBox.Size = UDim2.fromOffset(36, 36)
-    iconBox.BackgroundColor3 = C.panel2
-    iconBox.BorderSizePixel = 0
-    iconBox.Parent = card
-    corner(iconBox, 6)
+    -- Tuile icône du jeu
+    local tile = Instance.new("Frame")
+    tile.Position = UDim2.fromOffset(13, 13)
+    tile.Size = UDim2.fromOffset(40, 40)
+    tile.BackgroundColor3 = C.panel2
+    tile.BorderSizePixel = 0
+    tile.ZIndex = 2
+    tile.Parent = card
+    corner(tile, 10)
+    local tileIcon = iconGame(tile, C.dim, gameData.pattern)
+    local tileScale = getScale(tile)
 
-    local iconDot = Instance.new("Frame")
-    iconDot.AnchorPoint = Vector2.new(0.5, 0.5)
-    iconDot.Position = UDim2.fromScale(0.5, 0.5)
-    iconDot.Size = UDim2.fromOffset(10, 10)
-    iconDot.BackgroundColor3 = C.accent
-    iconDot.BorderSizePixel = 0
-    iconDot.Parent = iconBox
-    corner(iconDot, 2)
-
-    -- Nom
-    local nameLbl = Instance.new("TextLabel")
-    nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.new(0, 60, 0, 10)
-    nameLbl.Size = UDim2.new(1, -170, 0, 18)
-    nameLbl.Text = name
-    nameLbl.TextColor3 = C.text
-    nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 14
-    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    local nameLbl = label(card, name, 14, C.text, Enum.Font.GothamBold)
+    nameLbl.Position = UDim2.fromOffset(66, 14)
+    nameLbl.Size = UDim2.new(1, -200, 0, 18)
     nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLbl.Parent = card
+    nameLbl.ZIndex = 2
 
-    -- Sous-titre
-    local subLbl = Instance.new("TextLabel")
-    subLbl.BackgroundTransparency = 1
-    subLbl.Position = UDim2.new(0, 60, 0, 30)
-    subLbl.Size = UDim2.new(1, -170, 0, 16)
-    subLbl.Text = (desc or "Script") .. "  ·  " .. gameName
-    subLbl.TextColor3 = C.dim
-    subLbl.Font = Enum.Font.Gotham
-    subLbl.TextSize = 11
-    subLbl.TextXAlignment = Enum.TextXAlignment.Left
+    local subLbl = label(card, desc or "Script", 11, C.dim, Enum.Font.Gotham)
+    subLbl.Position = UDim2.fromOffset(66, 34)
+    subLbl.Size = UDim2.new(1, -200, 0, 16)
     subLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    subLbl.Parent = card
+    subLbl.ZIndex = 2
 
-    -- Bouton exécuter
-    local runBtn = Instance.new("TextButton")
+    local runBtn = primaryButton(card, "Exécuter", 92, 34)
     runBtn.AnchorPoint = Vector2.new(1, 0.5)
-    runBtn.Position = UDim2.new(1, -12, 0.5, 0)
-    runBtn.Size = UDim2.fromOffset(92, 34)
-    runBtn.BackgroundColor3 = C.accent
-    runBtn.Text = "Exécuter"
-    runBtn.TextColor3 = C.bg
-    runBtn.Font = Enum.Font.GothamBold
-    runBtn.TextSize = 12
-    runBtn.BorderSizePixel = 0
-    runBtn.AutoButtonColor = false
-    runBtn.Parent = card
-    corner(runBtn, 6)
+    runBtn.Position = UDim2.new(1, -14, 0.5, 0)
 
-    runBtn.MouseEnter:Connect(function()
-        tween(runBtn, TI_FAST, { BackgroundColor3 = C.text })
-    end)
-    runBtn.MouseLeave:Connect(function()
-        tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
-    end)
-
-    -- Bouton réglages (engrenage) si le script en a
+    -- Engrenage de réglages si le script en a
     if settingsType then
-        runBtn.Position = UDim2.new(1, -52, 0.5, 0)
-        runBtn.Size = UDim2.fromOffset(84, 34)
-        nameLbl.Size = UDim2.new(1, -200, 0, 18)
-        subLbl.Size  = UDim2.new(1, -200, 0, 16)
-
+        runBtn.Position = UDim2.new(1, -56, 0.5, 0)
         local gear = Instance.new("TextButton")
         gear.AnchorPoint = Vector2.new(1, 0.5)
-        gear.Position = UDim2.new(1, -12, 0.5, 0)
+        gear.Position = UDim2.new(1, -14, 0.5, 0)
         gear.Size = UDim2.fromOffset(34, 34)
         gear.BackgroundColor3 = C.panel2
         gear.Text = ""
         gear.AutoButtonColor = false
         gear.BorderSizePixel = 0
-        gear.ZIndex = 2
+        gear.ZIndex = 3
         gear.Parent = card
-        corner(gear, 6)
-
-        -- Vraie roue dentée (asset si dispo, sinon dessin)
+        corner(gear, 9)
         local gIcon = iconGear_img(gear, C.dim)
-
-        -- Recolore toutes les parties de l'icône au survol
+        local gScale = getScale(gear)
         local function tintGear(col)
             if not gIcon then return end
             if gIcon:IsA("ImageLabel") then
@@ -1457,37 +1526,56 @@ local function addScriptCard(name, desc, gameName, url, index, settingsType)
                 end
             end
         end
-
         gear.MouseEnter:Connect(function()
             tween(gear, TI_FAST, { BackgroundColor3 = C.cardHov })
-            tintGear(C.accent)
+            tween(gIcon, TI_SPRING, { Rotation = 60 })
+            tintGear(C.text)
         end)
         gear.MouseLeave:Connect(function()
             tween(gear, TI_FAST, { BackgroundColor3 = C.panel2 })
+            tween(gIcon, TI_MED, { Rotation = 0 })
             tintGear(C.dim)
         end)
+        gear.MouseButton1Down:Connect(function() tween(gScale, TI_FAST, { Scale = 0.92 }) end)
+        gear.MouseButton1Up:Connect(function() tween(gScale, TI_SPRING, { Scale = 1 }) end)
         gear.MouseButton1Click:Connect(function()
             if settingsType == "esp" then showEspSettings() end
         end)
     end
 
-    -- Hover sur card (via un TextButton transparent qui capte MouseEnter/Leave)
-    local hoverDetector = Instance.new("TextButton")
-    hoverDetector.BackgroundTransparency = 1
-    hoverDetector.Text = ""
-    hoverDetector.Size = UDim2.new(1, 0, 1, 0)
-    hoverDetector.ZIndex = 0
-    hoverDetector.Parent = card
-    hoverDetector.MouseEnter:Connect(function()
+    local function setTileColor(col)
+        for _, p in ipairs(tileIcon:GetChildren()) do
+            if p:IsA("Frame") then tween(p, TI_FAST, { BackgroundColor3 = col }) end
+        end
+    end
+    hover.MouseEnter:Connect(function()
         tween(card, TI_FAST, { BackgroundColor3 = C.cardHov })
-        tween(cStroke, TI_FAST, { Transparency = 0.2 })
+        tween(cStroke, TI_FAST, { Color = C.borderLt, Transparency = 0.2 })
+        tween(tileScale, TI_SPRING, { Scale = 1.06 })
+        setTileColor(C.text)
     end)
-    hoverDetector.MouseLeave:Connect(function()
+    hover.MouseLeave:Connect(function()
         tween(card, TI_FAST, { BackgroundColor3 = C.card })
-        tween(cStroke, TI_FAST, { Transparency = 0.5 })
+        tween(cStroke, TI_FAST, { Color = C.border, Transparency = 0.45 })
+        tween(tileScale, TI_MED, { Scale = 1 })
+        setTileColor(C.dim)
     end)
 
+    -- États du bouton
+    local busy = false
+    local function setRun(text, bg, fg)
+        runBtn.Text = text
+        tween(runBtn, TI_FAST, { BackgroundColor3 = bg, TextColor3 = fg or C.bg })
+    end
+    local function resetRun(delay)
+        task.delay(delay, function()
+            if runBtn.Parent then setRun("Exécuter", C.accent); busy = false end
+        end)
+    end
+
     runBtn.MouseButton1Click:Connect(function()
+        if busy then return end
+        busy = true
         -- Revalidation express contre le backend (clé révoquée ?)
         local entry = access.global or access.games[gameName]
         if entry and not checkEntryStillValid(entry) then
@@ -1497,13 +1585,9 @@ local function addScriptCard(name, desc, gameName, url, index, settingsType)
             refreshAllLocks()
             render()
         end
-        -- Vérif accès (après revalidation)
         if not hasGame(gameName) then
-            runBtn.Text = "Verrouillé"
-            runBtn.BackgroundColor3 = C.red
-            task.wait(1)
-            runBtn.Text = "Exécuter"
-            tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
+            setRun("Verrouillé", C.red, C.text)
+            resetRun(1)
             showKeyDialog({
                 title = "Accès requis",
                 sub   = "Entre une clé pour " .. gameName .. " ou une clé globale",
@@ -1513,34 +1597,42 @@ local function addScriptCard(name, desc, gameName, url, index, settingsType)
             end)
             return
         end
-        runBtn.Text = "..."
-        runBtn.BackgroundColor3 = C.dim
+
+        -- Chargement : points animés
+        setRun("•", C.panel2, C.text)
+        local loading = true
+        task.spawn(function()
+            local frames = { "•", "• •", "• • •" }
+            local i = 1
+            while loading and runBtn.Parent do
+                runBtn.Text = frames[i]
+                i = i % #frames + 1
+                task.wait(0.22)
+            end
+        end)
+
         task.spawn(function()
             local okRun, src = pcall(function() return game:HttpGet(url) end)
             local success = false
             if okRun and src then
-                local fn, err = loadstring(src)
-                if fn then
-                    local okExec = pcall(fn)
-                    success = okExec
-                end
+                local fn = loadstring(src)
+                if fn then success = pcall(fn) end
             end
+            loading = false
             if success then
-                runBtn.Text = "OK"
-                runBtn.BackgroundColor3 = C.green
-                logStat(gameName, name) -- log l'exécution côté backend
+                setRun("Lancé", C.green)
+                logStat(gameName, name)
             else
-                runBtn.Text = "Erreur"
-                runBtn.BackgroundColor3 = C.red
+                setRun("Erreur", C.red, C.text)
             end
-            task.wait(1.5)
-            runBtn.Text = "Exécuter"
-            tween(runBtn, TI_FAST, { BackgroundColor3 = C.accent })
+            resetRun(1.6)
         end)
     end)
+
+    staggerIn(card, index)
 end
 
--- ═══════════════ RENDER LIST ═══════════════
+-- ═══════════════ RENDU DE LA LISTE ═══════════════
 function render()
     for _, child in ipairs(content:GetChildren()) do
         if child:IsA("Frame") or (child:IsA("TextLabel") and child.Name == "Empty") then
@@ -1550,89 +1642,61 @@ function render()
 
     local count = 0
     local q = string.lower(searchQuery)
-
-    local onTous = (currentGame == "Tous")
     for _, gameData in ipairs(GAMES) do
-        if gameData.name ~= "Tous" and (onTous or gameData.name == currentGame) then
-            -- En mode "Tous" : masque les scripts dont le jeu est verrouillé
-            local showThisGame = onTous and hasGame(gameData.name) or (not onTous)
-            if showThisGame then
-                for _, s in ipairs(gameData.scripts) do
-                    if q == "" or string.find(string.lower(s.name), q, 1, true)
-                    or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
-                        addScriptCard(s.name, s.desc, gameData.name, s.url, count, s.settings)
-                        count = count + 1
-                    end
+        if gameData.name == currentGame then
+            for _, s in ipairs(gameData.scripts) do
+                if q == "" or string.find(string.lower(s.name), q, 1, true)
+                or (s.desc and string.find(string.lower(s.desc), q, 1, true)) then
+                    addScriptCard(s, gameData, count)
+                    count = count + 1
                 end
             end
         end
     end
 
-    -- Sous-titre : nombre + statut d'accès pour le jeu courant
+    -- Sous-titre : nombre + statut d'accès
     local base = count == 1 and "1 script" or (count .. " scripts")
-    if currentGame == "Tous" then
-        if hasGlobal() then
-            base = base .. "  ·  Accès global (" .. formatExpiry(access.global) .. ")"
-        end
+    if hasGlobal() then
+        base = base .. "  ·  Accès global"
+    elseif hasGame(currentGame) then
+        base = base .. "  ·  " .. formatExpiry(access.games[currentGame])
     else
-        if hasGlobal() then
-            base = base .. "  ·  Via accès global"
-        elseif hasGame(currentGame) then
-            base = base .. "  ·  " .. formatExpiry(access.games[currentGame])
-        else
-            base = base .. "  ·  Verrouillé"
-        end
+        base = base .. "  ·  Verrouillé"
     end
     pageSub.Text = base
 
     if count == 0 then
-        -- Jeu verrouillé : affiche une card d'invitation
-        if currentGame ~= "Tous" and not hasGame(currentGame) then
+        if not hasGame(currentGame) then
+            -- Carte d'invitation pour un jeu verrouillé
             local lockCard = Instance.new("Frame")
             lockCard.Name = "LockCard"
-            lockCard.Size = UDim2.new(1, -4, 0, 140)
+            lockCard.Size = UDim2.new(1, 0, 0, 190)
             lockCard.BackgroundColor3 = C.card
             lockCard.BorderSizePixel = 0
             lockCard.Parent = content
-            corner(lockCard, 10)
+            corner(lockCard, 14)
             stroke(lockCard, C.border, 1, 0.4)
 
-            local lockTitle = Instance.new("TextLabel")
-            lockTitle.BackgroundTransparency = 1
-            lockTitle.Position = UDim2.new(0, 0, 0, 24)
-            lockTitle.Size = UDim2.new(1, 0, 0, 20)
-            lockTitle.Text = currentGame .. " est verrouillé"
-            lockTitle.TextColor3 = C.text
-            lockTitle.Font = Enum.Font.GothamBold
-            lockTitle.TextSize = 14
-            lockTitle.Parent = lockCard
+            local lockTile = Instance.new("Frame")
+            lockTile.AnchorPoint = Vector2.new(0.5, 0)
+            lockTile.Position = UDim2.new(0.5, 0, 0, 22)
+            lockTile.Size = UDim2.fromOffset(48, 48)
+            lockTile.BackgroundColor3 = C.panel2
+            lockTile.BorderSizePixel = 0
+            lockTile.Parent = lockCard
+            corner(lockTile, 14)
+            iconLock_img(lockTile, C.text)
 
-            local lockSub = Instance.new("TextLabel")
-            lockSub.BackgroundTransparency = 1
-            lockSub.Position = UDim2.new(0, 20, 0, 46)
-            lockSub.Size = UDim2.new(1, -40, 0, 14)
-            lockSub.Text = "Ajoute une clé pour ce jeu ou une clé globale."
-            lockSub.TextColor3 = C.dim
-            lockSub.Font = Enum.Font.Gotham
-            lockSub.TextSize = 11
-            lockSub.Parent = lockCard
+            local lt = label(lockCard, currentGame .. " est verrouillé", 15, C.text, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+            lt.Position = UDim2.fromOffset(0, 82)
+            lt.Size = UDim2.new(1, 0, 0, 20)
+            local ls = label(lockCard, "Ajoute une clé pour ce jeu ou une clé globale.", 11, C.dim, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+            ls.Position = UDim2.fromOffset(0, 104)
+            ls.Size = UDim2.new(1, 0, 0, 16)
 
-            local unlockBtn = Instance.new("TextButton")
+            local unlockBtn = primaryButton(lockCard, "Débloquer", 160, 36)
             unlockBtn.AnchorPoint = Vector2.new(0.5, 0)
-            unlockBtn.Position = UDim2.new(0.5, 0, 0, 78)
-            unlockBtn.Size = UDim2.fromOffset(180, 36)
-            unlockBtn.BackgroundColor3 = C.accent
-            unlockBtn.Text = "Ajouter une clé"
-            unlockBtn.TextColor3 = C.bg
-            unlockBtn.Font = Enum.Font.GothamBold
-            unlockBtn.TextSize = 12
-            unlockBtn.BorderSizePixel = 0
-            unlockBtn.AutoButtonColor = false
-            unlockBtn.Parent = lockCard
-            corner(unlockBtn, 8)
-
-            unlockBtn.MouseEnter:Connect(function() tween(unlockBtn, TI_FAST, { BackgroundColor3 = C.text }) end)
-            unlockBtn.MouseLeave:Connect(function() tween(unlockBtn, TI_FAST, { BackgroundColor3 = C.accent }) end)
+            unlockBtn.Position = UDim2.new(0.5, 0, 0, 134)
             unlockBtn.MouseButton1Click:Connect(function()
                 showKeyDialog({
                     title = "Débloquer " .. currentGame,
@@ -1642,148 +1706,117 @@ function render()
                     render()
                 end)
             end)
+            staggerIn(lockCard, 0)
         else
-            local empty = Instance.new("TextLabel")
+            local empty = label(content, "Aucun script trouvé", 13, C.dim, Enum.Font.Gotham, Enum.TextXAlignment.Center)
             empty.Name = "Empty"
-            empty.Size = UDim2.new(1, -4, 0, 60)
-            empty.BackgroundTransparency = 1
-            empty.Text = "Aucun script trouvé"
-            empty.TextColor3 = C.dim
-            empty.Font = Enum.Font.Gotham
-            empty.TextSize = 13
-            empty.Parent = content
+            empty.Size = UDim2.new(1, 0, 0, 60)
         end
     end
 end
 
--- ═══════════════ TAB BUTTON (sidebar) ═══════════════
-local tabRefs = {} -- name -> { tab, lock, lbl, ic, indicator, setActive, refreshLock }
+-- ═══════════════ ONGLETS ═══════════════
+local tabRefs = {} -- [nom] = { btn, index, setState }
+
+local function animateTitle(text)
+    if pageTitle.Text == text then return end
+    tween(pageTitle, TweenInfo.new(0.1, Enum.EasingStyle.Quad), { TextTransparency = 1 })
+    task.delay(0.1, function()
+        pageTitle.Text = text
+        pageTitle.Position = UDim2.fromOffset(24, 22)
+        tween(pageTitle, TI_MED, { TextTransparency = 0, Position = UDim2.fromOffset(24, 16) })
+    end)
+end
+
+local function selectTab(gameName, instant)
+    if not tabRefs[gameName] then return end
+    currentGame = gameName
+    for n, ref in pairs(tabRefs) do ref.setState() end
+    moveIndicator(tabRefs[gameName].index, instant)
+    if instant then pageTitle.Text = gameName else animateTitle(gameName) end
+    render()
+end
 
 local function makeTab(gameData, index)
     local tab = Instance.new("TextButton")
-    tab.Size = UDim2.new(1, 0, 0, 36)
-    tab.BackgroundColor3 = C.bg2
+    tab.Size = UDim2.new(1, 0, 0, TAB_H)
+    tab.BackgroundColor3 = C.panel
     tab.BackgroundTransparency = 1
     tab.Text = ""
     tab.AutoButtonColor = false
     tab.BorderSizePixel = 0
     tab.LayoutOrder = index
-    tab.Parent = sbList
-    corner(tab, 6)
+    tab.ZIndex = 2
+    tab.Parent = tabHolder
+    corner(tab, 9)
 
-    local indicator = Instance.new("Frame")
-    indicator.Position = UDim2.new(0, 0, 0.5, -8)
-    indicator.Size = UDim2.fromOffset(2, 16)
-    indicator.BackgroundColor3 = C.accent
-    indicator.BackgroundTransparency = 1
-    indicator.BorderSizePixel = 0
-    indicator.Parent = tab
-    corner(indicator, 1)
+    local icBox = Instance.new("Frame")
+    icBox.BackgroundTransparency = 1
+    icBox.Position = UDim2.fromOffset(8, 0)
+    icBox.Size = UDim2.new(0, 24, 1, 0)
+    icBox.ZIndex = 3
+    icBox.Parent = tab
+    local icInner = iconGame(icBox, C.dim, gameData.pattern or {{1,1},{1,1}})
 
-    local ic = Instance.new("Frame")
-    ic.BackgroundTransparency = 1
-    ic.Position = UDim2.new(0, 10, 0, 0)
-    ic.Size = UDim2.new(0, 22, 1, 0)
-    ic.Parent = tab
-    local icInner = iconGame(ic, C.dim, gameData.pattern or {{1,1},{1,1}})
+    local lbl = label(tab, gameData.name, 12, C.dim, Enum.Font.GothamSemibold)
+    lbl.Position = UDim2.fromOffset(38, 0)
+    lbl.Size = UDim2.new(1, -66, 1, 0)
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.ZIndex = 3
 
-    local lbl = Instance.new("TextLabel")
-    lbl.BackgroundTransparency = 1
-    lbl.Position = UDim2.new(0, 36, 0, 0)
-    lbl.Size = UDim2.new(1, -62, 1, 0)
-    lbl.Text = gameData.name
-    lbl.TextColor3 = C.dim
-    lbl.Font = Enum.Font.GothamSemibold
-    lbl.TextSize = 12
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = tab
-
-    -- Lock icon à droite (visible si pas d'accès au jeu)
     local lock = Instance.new("Frame")
     lock.AnchorPoint = Vector2.new(1, 0.5)
     lock.Position = UDim2.new(1, -10, 0.5, 0)
     lock.Size = UDim2.fromOffset(16, 16)
     lock.BackgroundTransparency = 1
     lock.Visible = false
+    lock.ZIndex = 3
     lock.Parent = tab
     iconLock_img(lock, C.dim2)
 
-    local function setIconColor(col)
-        for _, child in ipairs(icInner:GetChildren()) do
-            if child:IsA("Frame") then
-                tween(child, TI_FAST, { BackgroundColor3 = col })
+    local function setIcon(col, transp)
+        for _, p in ipairs(icInner:GetChildren()) do
+            if p:IsA("Frame") then
+                tween(p, TI_FAST, { BackgroundColor3 = col, BackgroundTransparency = transp or 0 })
             end
         end
     end
-    local function setActive(active)
-        if active then
-            tween(tab, TI_FAST, { BackgroundTransparency = 0, BackgroundColor3 = C.panel })
-            tween(indicator, TI_FAST, { BackgroundTransparency = 0 })
-            setIconColor(C.accent)
-            tween(lbl, TI_FAST, { TextColor3 = C.text })
-        else
-            tween(tab, TI_FAST, { BackgroundTransparency = 1 })
-            tween(indicator, TI_FAST, { BackgroundTransparency = 1 })
-            setIconColor(C.dim)
-            tween(lbl, TI_FAST, { TextColor3 = C.dim })
-        end
-    end
 
-    tabButtons[gameData.name] = setActive
-
-    local function refreshLock()
-        -- Pas de lock sur "Tous" (affiche uniquement ce à quoi l'user a accès via render)
-        if gameData.name == "Tous" then
-            lock.Visible = false
-            tween(lbl, TI_FAST, { TextColor3 = (currentGame == gameData.name) and C.text or C.dim })
-            for _, child in ipairs(icInner:GetChildren()) do
-                if child:IsA("Frame") then
-                    tween(child, TI_FAST, { BackgroundTransparency = 0 })
-                end
-            end
-            return
-        end
+    -- Couleurs selon l'état : actif / débloqué / verrouillé
+    local function setState()
+        local active = (currentGame == gameData.name)
         local locked = not hasGame(gameData.name)
         lock.Visible = locked
-        -- Grise le label et l'icône si verrouillé
-        if locked then
+        if active then
+            tween(lbl, TI_FAST, { TextColor3 = C.text })
+            setIcon(C.text, 0)
+        elseif locked then
             tween(lbl, TI_FAST, { TextColor3 = C.dim2 })
-            for _, child in ipairs(icInner:GetChildren()) do
-                if child:IsA("Frame") then
-                    tween(child, TI_FAST, { BackgroundTransparency = 0.5 })
-                end
-            end
+            setIcon(C.dim2, 0.4)
         else
-            for _, child in ipairs(icInner:GetChildren()) do
-                if child:IsA("Frame") then
-                    tween(child, TI_FAST, { BackgroundTransparency = 0 })
-                end
-            end
+            tween(lbl, TI_FAST, { TextColor3 = C.dim })
+            setIcon(C.dim, 0)
         end
+        tween(tab, TI_FAST, { BackgroundTransparency = 1 })
     end
-    refreshLock()
-    tabRefs[gameData.name] = { tab = tab, lock = lock, refreshLock = refreshLock }
+    setState()
+
+    tabRefs[gameData.name] = { btn = tab, index = index, setState = setState }
+    tabButtons[gameData.name] = function(on) if on then selectTab(gameData.name, true) end end
 
     tab.MouseEnter:Connect(function()
-        if currentGame ~= gameData.name and (gameData.name == "Tous" or hasGame(gameData.name)) then
-            tween(tab, TI_FAST, { BackgroundTransparency = 0.5, BackgroundColor3 = C.panel })
+        if currentGame ~= gameData.name and hasGame(gameData.name) then
+            tween(tab, TI_FAST, { BackgroundTransparency = 0.5 })
             tween(lbl, TI_FAST, { TextColor3 = C.text })
         end
     end)
     tab.MouseLeave:Connect(function()
-        if currentGame ~= gameData.name then
-            tween(tab, TI_FAST, { BackgroundTransparency = 1 })
-            if gameData.name ~= "Tous" and not hasGame(gameData.name) then
-                tween(lbl, TI_FAST, { TextColor3 = C.dim2 })
-            else
-                tween(lbl, TI_FAST, { TextColor3 = C.dim })
-            end
-        end
+        if currentGame ~= gameData.name then setState() end
     end)
+    pressable(tab)
 
     tab.MouseButton1Click:Connect(function()
-        -- Si verrouillé : on ne change pas d'onglet, on ouvre le dialog clé
-        if gameData.name ~= "Tous" and not hasGame(gameData.name) then
+        if not hasGame(gameData.name) then
             showKeyDialog({
                 title = "Débloquer " .. gameData.name,
                 sub   = "Entre une clé pour ce jeu ou une clé globale",
@@ -1793,18 +1826,13 @@ local function makeTab(gameData, index)
             end)
             return
         end
-        if currentGame == gameData.name then return end
-        for n, fn in pairs(tabButtons) do fn(n == gameData.name) end
-        currentGame = gameData.name
-        pageTitle.Text = gameData.name
-        render()
+        if currentGame ~= gameData.name then selectTab(gameData.name) end
     end)
 end
 
 function refreshAllLocks()
-    for _, ref in pairs(tabRefs) do
-        if ref.refreshLock then ref.refreshLock() end
-    end
+    for _, ref in pairs(tabRefs) do ref.setState() end
+    updateProfileStatus()
 end
 
 for i, gameData in ipairs(GAMES) do
@@ -1818,50 +1846,68 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 local isOpen = true
-local function closeHub()
-    isOpen = false
-    tween(blur, TI_MED, { Size = 0 })
-    tween(main, TI_MED, { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 })
-    task.wait(0.22)
-    main.Visible = false
-    main.Size = UDim2.fromOffset(640, 440)
-    main.BackgroundTransparency = 0
-    -- Affiche le bouton rouvrir en pleine taille, puis anime son apparition
-    reopen.Size = UDim2.fromOffset(48, 48)
-    reopen.BackgroundTransparency = 1
-    reIcon.BackgroundTransparency = 1
-    if reIconIn then reIconIn.BackgroundTransparency = 1 end
+local animating = false
+
+local function showReopen()
+    reScale.Scale = 0
     reopen.Visible = true
-    tween(reopen, TI_MED, { BackgroundTransparency = 0 })
-    tween(reIcon, TI_MED, { BackgroundTransparency = 0 })
-    if reIconIn then tween(reIconIn, TI_MED, { BackgroundTransparency = 0 }) end
+    tween(reScale, TI_SPRING, { Scale = 1 })
+end
+local function hideReopen()
+    tween(reScale, TI_FAST, { Scale = 0 })
+    task.delay(0.16, function() if not isOpen then return end reopen.Visible = false end)
+end
+
+local function closeHub()
+    if animating or not isOpen then return end
+    animating = true
+    isOpen = false
+    local veil = makeVeil(main, 1)
+    tween(veil, TweenInfo.new(0.14, Enum.EasingStyle.Quad), { BackgroundTransparency = 0 })
+    tween(mainScale, TI_MED, { Scale = 0.94 })
+    tween(blur, TI_MED, { Size = 0 })
+    task.wait(0.14)
+    tween(main, TI_FAST, { BackgroundTransparency = 1 })
+    tween(veil, TI_FAST, { BackgroundTransparency = 1 })
+    task.wait(0.16)
+    main.Visible = false
+    main.BackgroundTransparency = 0
+    veil:Destroy()
+    showReopen()
+    animating = false
 end
 
 local function openHub()
+    if animating or isOpen then return end
+    animating = true
     isOpen = true
-    reopen.Visible = false
+    hideReopen()
+    local veil = makeVeil(main, 0)
+    mainScale.Scale = 0.92
     main.Visible = true
-    main.Size = UDim2.fromOffset(0, 0)
-    main.BackgroundTransparency = 1
-    tween(blur, TI_MED, { Size = 8 })
-    tween(main, TI_MED, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
+    tween(mainScale, TI_SPRING, { Scale = 1 })
+    tween(veil, TI_MED, { BackgroundTransparency = 1 })
+    tween(blur, TI_MED, { Size = 10 })
+    task.wait(0.3)
+    veil:Destroy()
+    animating = false
 end
 
-closeBtn.MouseButton1Click:Connect(closeHub)
-minBtn.MouseButton1Click:Connect(closeHub)
+closeBtn.MouseButton1Click:Connect(function() task.spawn(closeHub) end)
+minBtn.MouseButton1Click:Connect(function() task.spawn(closeHub) end)
 reopen.MouseButton1Click:Connect(function()
     if reopen:GetAttribute("_didDrag") then
         reopen:SetAttribute("_didDrag", false)
         return
     end
-    openHub()
+    task.spawn(openHub)
 end)
 
--- Toggle raccourci (RightShift)
+-- Raccourci clavier
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
-        if isOpen then closeHub() else openHub() end
+        if isOpen then task.spawn(closeHub) else task.spawn(openHub) end
     end
 end)
 
@@ -2025,12 +2071,10 @@ function showKeyDialog(opts, onSuccess)
     btn.MouseLeave:Connect(function() tween(btn, TI_FAST, { BackgroundColor3 = C.accent }) end)
 
     -- Intro de la fenêtre
-    box.Size = UDim2.fromOffset(0, 0)
-    box.BackgroundTransparency = 1
-    tween(box, TI_SLOW, { Size = UDim2.fromOffset(380, 280), BackgroundTransparency = 0 })
+    popIn(box)
 
     local function closeDialog()
-        tween(box, TI_MED, { Size = UDim2.fromOffset(380, 0), BackgroundTransparency = 1 })
+        popOut(box)
         if overlay then tween(overlay, TI_MED, { BackgroundTransparency = 1 }) end
         task.wait(0.25)
         if overlay then overlay:Destroy() else box:Destroy() end
@@ -2303,7 +2347,7 @@ function showMyKeysDialog()
     end
 
     local function closeDlg()
-        tween(box, TI_MED, { Size = UDim2.fromOffset(440, 0), BackgroundTransparency = 1 })
+        popOut(box)
         tween(overlay, TI_MED, { BackgroundTransparency = 1 })
         task.wait(0.25)
         overlay:Destroy()
@@ -2313,9 +2357,7 @@ function showMyKeysDialog()
     overlay.MouseButton1Click:Connect(function() task.spawn(closeDlg) end)
 
     -- Intro
-    box.Size = UDim2.fromOffset(0, 0)
-    box.BackgroundTransparency = 1
-    tween(box, TI_SLOW, { Size = UDim2.fromOffset(440, 380), BackgroundTransparency = 0 })
+    popIn(box)
 end
 
 -- ═══════════════ RÉGLAGES ESP ═══════════════
@@ -2621,7 +2663,7 @@ function showEspSettings()
     colorRow("Tracer", "colTracer")
 
     local function closeDlg()
-        tween(box, TI_MED, { Size = UDim2.fromOffset(450, 0), BackgroundTransparency = 1 })
+        popOut(box)
         tween(overlay, TI_MED, { BackgroundTransparency = 1 })
         task.wait(0.25)
         overlay:Destroy()
@@ -2629,134 +2671,103 @@ function showEspSettings()
     xBtn.MouseButton1Click:Connect(function() task.spawn(closeDlg) end)
     overlay.MouseButton1Click:Connect(function() task.spawn(closeDlg) end)
 
-    box.Size = UDim2.fromOffset(0, 0)
-    box.BackgroundTransparency = 1
-    tween(box, TI_SLOW, { Size = UDim2.fromOffset(450, 500), BackgroundTransparency = 0 })
+    popIn(box)
 end
 
--- ═══════════════ SPLASH / LOADING ═══════════════
+
+-- ═══════════════ SPLASH / CHARGEMENT ═══════════════
 local function showSplash(onDone)
     local splash = Instance.new("Frame")
     splash.Name = "Splash"
     splash.AnchorPoint = Vector2.new(0.5, 0.5)
     splash.Position = UDim2.fromScale(0.5, 0.5)
-    splash.Size = UDim2.fromOffset(280, 160)
+    splash.Size = UDim2.fromOffset(300, 196)
     splash.BackgroundColor3 = C.bg
     splash.BorderSizePixel = 0
     splash.Parent = gui
-    corner(splash, 12)
-    stroke(splash, C.border, 1, 0.2)
+    corner(splash, 16)
+    stroke(splash, C.border, 1, 0.15)
+    softShadow(splash, 16)
 
-    -- Logo animé (cube qui pulse)
-    local logoBox = Instance.new("Frame")
-    logoBox.AnchorPoint = Vector2.new(0.5, 0)
-    logoBox.Position = UDim2.new(0.5, 0, 0, 28)
-    logoBox.Size = UDim2.fromOffset(44, 44)
-    logoBox.BackgroundColor3 = C.accent
-    logoBox.BorderSizePixel = 0
-    logoBox.Parent = splash
-    corner(logoBox, 10)
+    local logoS = Instance.new("Frame")
+    logoS.AnchorPoint = Vector2.new(0.5, 0)
+    logoS.Position = UDim2.new(0.5, 0, 0, 30)
+    logoS.Size = UDim2.fromOffset(50, 50)
+    logoS.BackgroundColor3 = Color3.new(1, 1, 1)
+    logoS.BorderSizePixel = 0
+    logoS.Parent = splash
+    corner(logoS, 14)
+    spinGradient(brandGradient(logoS, 45), 2)
+    local logoSIn = Instance.new("Frame")
+    logoSIn.AnchorPoint = Vector2.new(0.5, 0.5)
+    logoSIn.Position = UDim2.fromScale(0.5, 0.5)
+    logoSIn.Size = UDim2.fromOffset(18, 18)
+    logoSIn.BackgroundColor3 = C.bg
+    logoSIn.BorderSizePixel = 0
+    logoSIn.Parent = logoS
+    corner(logoSIn, 5)
 
-    local logoIn = Instance.new("Frame")
-    logoIn.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoIn.Position = UDim2.fromScale(0.5, 0.5)
-    logoIn.Size = UDim2.fromOffset(18, 18)
-    logoIn.BackgroundColor3 = C.bg
-    logoIn.BorderSizePixel = 0
-    logoIn.Parent = logoBox
-    corner(logoIn, 4)
+    -- Respiration du logo
+    local logoScale = getScale(logoS)
+    task.spawn(function()
+        while splash.Parent do
+            tween(logoScale, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Scale = 1.08 })
+            task.wait(0.8)
+            if not splash.Parent then break end
+            tween(logoScale, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Scale = 1 })
+            task.wait(0.8)
+        end
+    end)
 
-    -- Nom
-    local nameLbl = Instance.new("TextLabel")
-    nameLbl.BackgroundTransparency = 1
-    nameLbl.Position = UDim2.new(0, 0, 0, 82)
-    nameLbl.Size = UDim2.new(1, 0, 0, 20)
-    nameLbl.Text = HUB_NAME
-    nameLbl.TextColor3 = C.text
-    nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 16
-    nameLbl.Parent = splash
+    local nameS = label(splash, HUB_NAME, 20, Color3.new(1, 1, 1), Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+    nameS.Position = UDim2.fromOffset(0, 92)
+    nameS.Size = UDim2.new(1, 0, 0, 24)
+    spinGradient(brandGradient(nameS, 0), 2.5)
 
-    -- Barre de progression
     local barBg = Instance.new("Frame")
     barBg.AnchorPoint = Vector2.new(0.5, 0)
-    barBg.Position = UDim2.new(0.5, 0, 0, 114)
-    barBg.Size = UDim2.fromOffset(200, 4)
-    barBg.BackgroundColor3 = C.panel
+    barBg.Position = UDim2.new(0.5, 0, 0, 132)
+    barBg.Size = UDim2.fromOffset(220, 4)
+    barBg.BackgroundColor3 = C.panel2
     barBg.BorderSizePixel = 0
     barBg.Parent = splash
     corner(barBg, 2)
 
     local barFill = Instance.new("Frame")
-    barFill.Position = UDim2.new(0, 0, 0, 0)
     barFill.Size = UDim2.new(0, 0, 1, 0)
-    barFill.BackgroundColor3 = C.accent
+    barFill.BackgroundColor3 = Color3.new(1, 1, 1)
     barFill.BorderSizePixel = 0
     barFill.Parent = barBg
     corner(barFill, 2)
+    brandGradient(barFill, 0)
 
-    local statusLbl = Instance.new("TextLabel")
-    statusLbl.BackgroundTransparency = 1
-    statusLbl.Position = UDim2.new(0, 0, 0, 128)
-    statusLbl.Size = UDim2.new(1, 0, 0, 14)
-    statusLbl.Text = "Chargement..."
-    statusLbl.TextColor3 = C.dim
-    statusLbl.Font = Enum.Font.Gotham
-    statusLbl.TextSize = 10
-    statusLbl.Parent = splash
+    local statusLbl = label(splash, "Initialisation...", 11, C.dim, Enum.Font.Gotham, Enum.TextXAlignment.Center)
+    statusLbl.Position = UDim2.fromOffset(0, 146)
+    statusLbl.Size = UDim2.new(1, 0, 0, 16)
 
-    -- Intro
-    splash.Size = UDim2.fromOffset(0, 0)
-    splash.BackgroundTransparency = 1
-    tween(blur, TI_MED, { Size = 10 })
-    tween(splash, TI_SLOW, { Size = UDim2.fromOffset(280, 160), BackgroundTransparency = 0 })
+    popIn(splash)
+    tween(blur, TI_SLOW, { Size = 10 })
 
-    -- Pulse du logo en boucle
-    task.spawn(function()
-        while splash.Parent do
-            tween(logoBox, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
-                { Size = UDim2.fromOffset(50, 50), Position = UDim2.new(0.5, 0, 0, 25) }):Play()
-            task.wait(0.7)
-            if not splash.Parent then break end
-            tween(logoBox, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
-                { Size = UDim2.fromOffset(44, 44), Position = UDim2.new(0.5, 0, 0, 28) }):Play()
-            task.wait(0.7)
-        end
-    end)
-
-    -- Progression
     local steps = {
-        { "Initialisation...",  0.15 },
-        { "Chargement des assets...", 0.45 },
-        { "Préparation UI...",   0.75 },
-        { "Prêt",                1.00 },
+        { "Initialisation...",      0.2 },
+        { "Vérification des accès...", 0.5 },
+        { "Préparation de l'interface...", 0.8 },
+        { "Prêt",                    1.0 },
     }
-    task.wait(0.5)
+    task.wait(0.45)
     for _, step in ipairs(steps) do
         statusLbl.Text = step[1]
-        tween(barFill, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+        tween(barFill, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
             { Size = UDim2.new(step[2], 0, 1, 0) })
-        task.wait(0.38)
+        task.wait(0.42)
     end
-    task.wait(0.2)
+    task.wait(0.15)
 
-    -- Fade out
-    tween(splash, TI_MED, { Size = UDim2.fromOffset(280, 0), BackgroundTransparency = 1 })
-    task.wait(0.25)
+    popOut(splash)
+    task.wait(0.28)
     splash:Destroy()
     if onDone then onDone() end
 end
-
--- Clic sur "+" ouvre le dialog d'ajout de clé
-addKeyBtn.MouseButton1Click:Connect(function()
-    showKeyDialog({
-        title = "Ajouter une clé",
-        sub   = "Clé globale ou clé d'un jeu spécifique",
-    }, function()
-        refreshAllLocks()
-        render()
-    end)
-end)
 
 -- ═══════════════ APPARITION DU HUB ═══════════════
 local function revealHub()
@@ -2767,26 +2778,25 @@ local function revealHub()
         target = autoGame
         print("[Prism:Auto] Jeu détecté :", autoGame, "(PlaceId", game.PlaceId .. ")")
     end
-    currentGame = target
-    pageTitle.Text = target
-    for n, fn in pairs(tabButtons) do fn(n == target) end
+
     refreshAllLocks()
+    local veil = makeVeil(main, 0)
+    mainScale.Scale = 0.9
     main.Visible = true
-    main.Size = UDim2.fromOffset(0, 0)
-    main.BackgroundTransparency = 1
-    tween(main, TI_SLOW, { Size = UDim2.fromOffset(640, 440), BackgroundTransparency = 0 })
-    task.wait(0.15)
-    render()
+    tween(mainScale, TI_SPRING, { Scale = 1 })
+    tween(veil, TI_SLOW, { BackgroundTransparency = 1 })
+    tween(blur, TI_SLOW, { Size = 10 })
+    selectTab(target, true)
+    task.delay(0.5, function() if veil.Parent then veil:Destroy() end end)
 
     -- Toasts de bienvenue + avertissement d'expiration
     task.spawn(function()
-        task.wait(0.6)
-        showToast("Bienvenue sur " .. HUB_NAME, "Accès chargé — bon jeu !", C.green, 4)
+        task.wait(0.7)
+        showToast("Bienvenue, " .. player.DisplayName, "Accès chargé — bon jeu !", C.green, 4)
         task.wait(0.4)
-        -- Cherche l'accès le plus proche de l'expiration en zone warn
-        local function checkWarn(entry, label)
+        local function checkWarn(entry, lbl)
             if entry and expiryLevel(entry) == "warn" then
-                showToast("Clé bientôt expirée", label .. " : " .. formatExpiry(entry), C.orange, 6)
+                showToast("Clé bientôt expirée", lbl .. " : " .. formatExpiry(entry), C.orange, 6)
             end
         end
         checkWarn(access.global, "Accès global")
@@ -2800,13 +2810,9 @@ main.Visible = false
 task.spawn(function()
     showSplash(function()
         -- Revalidation SYNCHRONE au démarrage : nettoie les accès révoqués/expirés
-        -- avant de décider si on montre la key screen ou le hub
         if hasAny() then revalidateAllAccess() end
-
         if not hasAny() then
-            showKeyScreen(function(res)
-                if res then revealHub() else revealHub() end
-            end)
+            showKeyScreen(function() revealHub() end)
         else
             revealHub()
         end
@@ -2820,8 +2826,8 @@ task.spawn(function()
         if hasAny() then
             local changed = revalidateAllAccess()
             if changed then
-                if refreshAllLocks then refreshAllLocks() end
-                if render then render() end
+                refreshAllLocks()
+                render()
             end
         end
     end
