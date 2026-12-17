@@ -375,6 +375,9 @@ local GAMES = {
     { name = "MM2",         pattern = {{1,1},{0,1}}, placeIds = { 142823291 }, scripts = {
         { name = "Auto Win",    desc = "Gagner automatiquement", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/mm2_autowin.lua" },
     }},
+    { name = "Rob Rush",    pattern = {{0,1},{1,1}}, placeIds = { --[[ mets le PlaceId de Rob Rush ici ]] }, scripts = {
+        { name = "Player ESP", desc = "Voir les joueurs à travers les murs", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/robrush_esp.lua" },
+    }},
 }
 
 -- Détection auto du jeu courant via game.PlaceId
