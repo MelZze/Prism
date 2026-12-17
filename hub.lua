@@ -19,6 +19,18 @@ local HUB_NAME  = "Prism"
 local VERSION   = "2.0"
 local DISCORD   = "https://discord.gg/tonserveur"
 
+-- ═══════════════ ICÔNES (Roblox asset IDs) ═══════════════
+-- Pour utiliser tes propres icônes :
+--   1. Va sur create.roblox.com → Development Items → Decals → upload chaque image
+--   2. Une fois approuvée, clique dessus, prends l'ID dans l'URL (/catalog/<ID>/...)
+--   3. Mets rbxassetid://<ID> ici
+-- Les IDs ci-dessous sont des placeholders publics qui marchent, remplace-les par les tiens.
+local ICONS = {
+    discord = "rbxassetid://129766892092914",
+    key     = "rbxassetid://139361393292944",
+    lock    = "rbxassetid://110211505121111",
+}
+
 -- ═══════════════ KEY SYSTEM ═══════════════
 -- API : POST { key, userId } → { valid=true, scope="global"|<jeu>, duration="1d|1w|1m|6m|1y|alltime", expires_at }
 local KEY_API = "https://prism-keys.voksy-social-cloud.workers.dev/validate"
@@ -358,9 +370,26 @@ local function padding(parent, px)
     return p
 end
 
--- ═══════════════ ICÔNES DESSINÉES ═══════════════
--- Chaque fonction crée l'icône dans un conteneur `parent` (size recommandé 20x20),
--- centrée. Retourne le conteneur pour pouvoir changer la couleur globale.
+-- ═══════════════ ICÔNES (ImageLabel depuis ICONS) ═══════════════
+local function iconImage(parent, assetId, color, sizePx)
+    sizePx = sizePx or 18
+    local img = Instance.new("ImageLabel")
+    img.AnchorPoint = Vector2.new(0.5, 0.5)
+    img.Position = UDim2.fromScale(0.5, 0.5)
+    img.Size = UDim2.fromOffset(sizePx, sizePx)
+    img.BackgroundTransparency = 1
+    img.Image = assetId
+    img.ImageColor3 = color or Color3.fromRGB(235, 235, 245)
+    img.ScaleType = Enum.ScaleType.Fit
+    img.Parent = parent
+    return img
+end
+
+local function iconKey_img(parent, color)    return iconImage(parent, ICONS.key,     color, 18) end
+local function iconLock_img(parent, color)   return iconImage(parent, ICONS.lock,    color, 14) end
+local function iconDiscord_img(parent, color) return iconImage(parent, ICONS.discord, color, 20) end
+
+-- ═══════════════ ICÔNES DESSINÉES (fallback, si tu préfères sans asset) ═══════════════
 local function iconKey(parent, color)
     color = color or Color3.fromRGB(235, 235, 245)
     local c = Instance.new("Frame")
@@ -786,7 +815,7 @@ myKeysIcBox.BackgroundTransparency = 1
 myKeysIcBox.Position = UDim2.new(0, 8, 0, 0)
 myKeysIcBox.Size = UDim2.new(0, 28, 1, 0)
 myKeysIcBox.Parent = myKeysBtn
-iconKey(myKeysIcBox, C.accent)
+iconKey_img(myKeysIcBox, C.accent)
 
 local myKeysLbl = Instance.new("TextLabel")
 myKeysLbl.BackgroundTransparency = 1
@@ -871,7 +900,7 @@ dcIconBox.BackgroundTransparency = 1
 dcIconBox.Position = UDim2.new(0, 8, 0, 0)
 dcIconBox.Size = UDim2.new(0, 28, 1, 0)
 dcIconBox.Parent = discordBtn
-iconDiscord(dcIconBox, Color3.fromRGB(135, 145, 240))  -- violet Discord
+iconDiscord_img(dcIconBox, Color3.fromRGB(135, 145, 240))  -- violet Discord
 
 local dcLbl = Instance.new("TextLabel")
 dcLbl.BackgroundTransparency = 1
@@ -1475,7 +1504,7 @@ local function makeTab(gameData, index)
     lock.BackgroundTransparency = 1
     lock.Visible = false
     lock.Parent = tab
-    iconLock(lock, C.dim2)
+    iconLock_img(lock, C.dim2)
 
     local function setIconColor(col)
         for _, child in ipairs(icInner:GetChildren()) do
@@ -1502,14 +1531,39 @@ local function makeTab(gameData, index)
 
     local function refreshLock()
         -- Pas de lock sur "Tous" (affiche uniquement ce à quoi l'user a accès via render)
-        if gameData.name == "Tous" then lock.Visible = false; return end
-        lock.Visible = not hasGame(gameData.name)
+        if gameData.name == "Tous" then
+            lock.Visible = false
+            tween(lbl, TI_FAST, { TextColor3 = (currentGame == gameData.name) and C.text or C.dim })
+            for _, child in ipairs(icInner:GetChildren()) do
+                if child:IsA("Frame") then
+                    tween(child, TI_FAST, { BackgroundTransparency = 0 })
+                end
+            end
+            return
+        end
+        local locked = not hasGame(gameData.name)
+        lock.Visible = locked
+        -- Grise le label et l'icône si verrouillé
+        if locked then
+            tween(lbl, TI_FAST, { TextColor3 = C.dim2 })
+            for _, child in ipairs(icInner:GetChildren()) do
+                if child:IsA("Frame") then
+                    tween(child, TI_FAST, { BackgroundTransparency = 0.5 })
+                end
+            end
+        else
+            for _, child in ipairs(icInner:GetChildren()) do
+                if child:IsA("Frame") then
+                    tween(child, TI_FAST, { BackgroundTransparency = 0 })
+                end
+            end
+        end
     end
     refreshLock()
     tabRefs[gameData.name] = { tab = tab, lock = lock, refreshLock = refreshLock }
 
     tab.MouseEnter:Connect(function()
-        if currentGame ~= gameData.name then
+        if currentGame ~= gameData.name and (gameData.name == "Tous" or hasGame(gameData.name)) then
             tween(tab, TI_FAST, { BackgroundTransparency = 0.5, BackgroundColor3 = C.panel })
             tween(lbl, TI_FAST, { TextColor3 = C.text })
         end
@@ -1517,11 +1571,26 @@ local function makeTab(gameData, index)
     tab.MouseLeave:Connect(function()
         if currentGame ~= gameData.name then
             tween(tab, TI_FAST, { BackgroundTransparency = 1 })
-            tween(lbl, TI_FAST, { TextColor3 = C.dim })
+            if gameData.name ~= "Tous" and not hasGame(gameData.name) then
+                tween(lbl, TI_FAST, { TextColor3 = C.dim2 })
+            else
+                tween(lbl, TI_FAST, { TextColor3 = C.dim })
+            end
         end
     end)
 
     tab.MouseButton1Click:Connect(function()
+        -- Si verrouillé : on ne change pas d'onglet, on ouvre le dialog clé
+        if gameData.name ~= "Tous" and not hasGame(gameData.name) then
+            showKeyDialog({
+                title = "Débloquer " .. gameData.name,
+                sub   = "Entre une clé pour ce jeu ou une clé globale",
+            }, function()
+                refreshAllLocks()
+                render()
+            end)
+            return
+        end
         if currentGame == gameData.name then return end
         for n, fn in pairs(tabButtons) do fn(n == gameData.name) end
         currentGame = gameData.name
