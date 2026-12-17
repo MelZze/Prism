@@ -250,10 +250,26 @@ local function onRender()
 end
 
 -- ═══════════════ CONNEXIONS ═══════════════
+-- onRender enveloppé dans pcall : une erreur par frame ne peut jamais crasher le jeu
+local errCount = 0
+local function safeRender()
+    local ok, err = pcall(onRender)
+    if not ok then
+        errCount = errCount + 1
+        if errCount <= 3 then
+            warn("[Prism:ESP] erreur rendu:", err)
+        elseif errCount == 4 then
+            warn("[Prism:ESP] trop d'erreurs, ESP désactivé par sécurité")
+            CONFIG.enabled = false
+            for _, obj in pairs(espObjects) do setVisible(obj, false) end
+        end
+    end
+end
+
 for _, plr in ipairs(Players:GetPlayers()) do addPlayer(plr) end
 connections[#connections+1] = Players.PlayerAdded:Connect(addPlayer)
 connections[#connections+1] = Players.PlayerRemoving:Connect(removePlayer)
-connections[#connections+1] = RunService.RenderStepped:Connect(onRender)
+connections[#connections+1] = RunService.RenderStepped:Connect(safeRender)
 
 -- Toggle
 connections[#connections+1] = UserInputService.InputBegan:Connect(function(input, gp)
