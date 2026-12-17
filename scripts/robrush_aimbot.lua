@@ -1,5 +1,7 @@
 -- ═══════════════════════════════════════════
---  Prism · Rob Rush — Aimbot v1
+--  Prism · Rob Rush — Aimbot v2
+--  v2 : RenderStepped:Connect au lieu de BindToRenderStep (crash natif sur
+--  l'exécuteur de kindmops ; l'ESP prouve que RenderStepped y est stable).
 --  Visée caméra (pas de mousemoverel) : le rayon du curseur est amené sur la
 --  cible en lacet/tangage, donc ça marche curseur libre, shift-lock ou 1re personne.
 --  Config live via getgenv().PrismAimConfig (le panneau du hub écrit dedans).
@@ -12,8 +14,23 @@ local Workspace        = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
-local AIM_VERSION = 1
-local RENDER_NAME = "PrismAimbot"
+local AIM_VERSION = 2
+
+-- Repères de chargement dans un fichier (flush immédiat, contrairement aux logs
+-- Roblox qui perdent les dernières lignes lors d'un crash natif).
+local DEBUG_FILE = "prism_aim_debug.txt"
+local function mark(stage)
+    pcall(function()
+        local line = os.date("%H:%M:%S") .. " " .. stage .. "\n"
+        if appendfile and isfile and isfile(DEBUG_FILE) then
+            appendfile(DEBUG_FILE, line)
+        elseif writefile then
+            writefile(DEBUG_FILE, line)
+        end
+    end)
+end
+pcall(function() if writefile then writefile(DEBUG_FILE, "") end end)
+mark("start v" .. AIM_VERSION)
 
 -- ═══════════════ CONFIG ═══════════════
 -- Unités : fov = rayon en pixels (viewport) · maxDistance = studs (0 = illimité)
@@ -50,7 +67,7 @@ if genv.__PrismAim then
     pcall(genv.__PrismAim.destroy)
     genv.__PrismAim = nil
 end
-pcall(function() RunService:UnbindFromRenderStep(RENDER_NAME) end)
+mark("old instance stopped")
 
 -- ═══════════════ CERCLE DE FOV ═══════════════
 local function guiParents()
@@ -100,6 +117,7 @@ local fovStroke = Instance.new("UIStroke")
 fovStroke.Thickness = 1
 fovStroke.Transparency = 0.35
 fovStroke.Parent = fovCircle
+mark("gui ready")
 
 -- ═══════════════ ÉTAT ═══════════════
 local connections = {}
@@ -243,9 +261,12 @@ local function step(dt)
     if part then aimAt(cam, part, mousePos, dt) end
 end
 
--- Après le module caméra Roblox : notre rotation est celle rendue, et la caméra
--- classique repart de ce LookVector à la frame suivante.
-RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 1, function(dt)
+-- La caméra classique Roblox recalcule sa direction à partir du LookVector courant :
+-- la rotation écrite ici est conservée quel que soit l'ordre avec le module caméra.
+local firstFrame, firstAim = true, true
+connections[#connections + 1] = RunService.RenderStepped:Connect(function(dt)
+    if firstFrame then firstFrame = false; mark("first frame") end
+    if firstAim and target then firstAim = false; mark("first aim") end
     local ok, err = pcall(step, dt)
     if not ok then
         target = nil
@@ -255,6 +276,7 @@ RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 1, f
         end
     end
 end)
+mark("render loop connected")
 
 -- ═══════════════ ENTRÉES ═══════════════
 connections[#connections + 1] = UserInputService.InputBegan:Connect(function(input, gp)
@@ -290,7 +312,6 @@ connections[#connections + 1] = LocalPlayer.CharacterRemoving:Connect(releaseAll
 -- Ne touche pas à CFG.enabled : la config est partagée avec l'instance qui relance le script.
 local function destroy()
     releaseAll()
-    pcall(function() RunService:UnbindFromRenderStep(RENDER_NAME) end)
     for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     connections = {}
     pcall(function() aimGui:Destroy() end)
@@ -306,5 +327,6 @@ genv.__PrismAim = {
 }
 _G.PrismAim = genv.__PrismAim
 
+mark("loaded")
 print(string.format("[Prism:Aim] v%d chargé — %s %s · armer/désarmer %s",
     AIM_VERSION, CFG.activation == "toggle" and "basculer" or "maintenir", CFG.aimKey, CFG.toggleKey))
