@@ -164,6 +164,46 @@ do
     print("[Prism:HTTP] UserId =", USER_ID, "· KEY_API =", KEY_API)
 end
 
+-- ═══════════════ REVALIDATION BACKEND ═══════════════
+-- Si le backend répond explicitement avec un de ces errors, on retire l'accès local.
+-- Sinon (erreur réseau, timeout, etc.) on garde l'accès local (optimiste).
+local HARD_INVALID = {
+    revoked        = true,
+    expired        = true,
+    bound_to_other = true,
+    invalid_key    = true,
+    wrong_user     = true,
+}
+
+local function checkEntryStillValid(entry)
+    if not entry or not entry.key or not KEY_API then return true end
+    local res, _ = httpPostJson(KEY_API, { key = entry.key, userId = USER_ID })
+    if res then
+        if res.valid then return true end
+        if HARD_INVALID[res.error] then return false end
+    end
+    return true
+end
+
+local function revalidateAllAccess()
+    if not KEY_API then return false end
+    local changed = false
+    if access.global and not checkEntryStillValid(access.global) then
+        warn("[Prism] Accès global révoqué/expiré côté serveur")
+        access.global = nil
+        changed = true
+    end
+    for name, entry in pairs(access.games) do
+        if not checkEntryStillValid(entry) then
+            warn("[Prism] Accès pour " .. name .. " révoqué/expiré côté serveur")
+            access.games[name] = nil
+            changed = true
+        end
+    end
+    if changed then saveAccess() end
+    return changed
+end
+
 -- ═══════════════ VALIDATION D'UNE KEY ═══════════════
 local function validateKey(key)
     key = (key or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -231,6 +271,10 @@ end
 
 loadAccess()
 
+-- ═══════════════ REVALIDATION AUPRÈS DU BACKEND ═══════════════
+-- La fonction revalidateAllAccess est définie plus bas (après httpPostJson)
+-- et appelée au démarrage + toutes les 5 min dans la section INIT.
+
 -- ═══════════════ PALETTE ═══════════════
 local C = {
     bg       = Color3.fromRGB(10, 10, 12),
@@ -273,6 +317,11 @@ for _, parent in ipairs({ playerGui, coreGui }) do
         if old then old:Destroy() end
     end
 end
+
+-- ═══════════════ FORWARD DECLARATIONS ═══════════════
+-- Déclarées ici pour être accessibles dans tous les handlers plus bas
+-- (sidebar, cards, dialogs). Les vraies définitions sont dans la 2e moitié du fichier.
+local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog
 
 -- ═══════════════ HELPERS ═══════════════
 local function tween(obj, info, props)
@@ -891,8 +940,6 @@ local searchQuery = ""
 local keySaved    = false
 local tabButtons  = {}
 
--- Forward declarations (définies plus bas, utilisées par addScriptCard/render)
-local showKeyDialog, showKeyScreen, refreshAllLocks, render, showMyKeysDialog
 
 -- ═══════════════ CARD SCRIPT ═══════════════
 local function addScriptCard(name, desc, gameName, url, index)
@@ -998,7 +1045,16 @@ local function addScriptCard(name, desc, gameName, url, index)
     end)
 
     runBtn.MouseButton1Click:Connect(function()
-        -- Vérif accès
+        -- Revalidation express contre le backend (clé révoquée ?)
+        local entry = access.global or access.games[gameName]
+        if entry and not checkEntryStillValid(entry) then
+            if access.global == entry then access.global = nil end
+            if access.games[gameName] == entry then access.games[gameName] = nil end
+            saveAccess()
+            refreshAllLocks()
+            render()
+        end
+        -- Vérif accès (après revalidation)
         if not hasGame(gameName) then
             runBtn.Text = "Verrouillé"
             runBtn.BackgroundColor3 = C.red
@@ -1281,18 +1337,19 @@ local function closeHub()
     isOpen = false
     tween(blur, TI_MED, { Size = 0 })
     tween(main, TI_MED, { Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 })
-    task.wait(0.2)
+    task.wait(0.22)
     main.Visible = false
     main.Size = UDim2.fromOffset(640, 440)
     main.BackgroundTransparency = 0
-    reopen.Visible = true
-    reopen.Size = UDim2.fromOffset(0, 0)
+    -- Affiche le bouton rouvrir en pleine taille, puis anime son apparition
+    reopen.Size = UDim2.fromOffset(48, 48)
     reopen.BackgroundTransparency = 1
     reIcon.BackgroundTransparency = 1
-    reIconIn.BackgroundTransparency = 1
-    tween(reopen, TI_MED, { Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 0 })
+    if reIconIn then reIconIn.BackgroundTransparency = 1 end
+    reopen.Visible = true
+    tween(reopen, TI_MED, { BackgroundTransparency = 0 })
     tween(reIcon, TI_MED, { BackgroundTransparency = 0 })
-    tween(reIconIn, TI_MED, { BackgroundTransparency = 0 })
+    if reIconIn then tween(reIconIn, TI_MED, { BackgroundTransparency = 0 }) end
 end
 
 local function openHub()
@@ -1911,6 +1968,10 @@ main.Visible = false
 
 task.spawn(function()
     showSplash(function()
+        -- Revalidation SYNCHRONE au démarrage : nettoie les accès révoqués/expirés
+        -- avant de décider si on montre la key screen ou le hub
+        if hasAny() then revalidateAllAccess() end
+
         if not hasAny() then
             showKeyScreen(function(res)
                 if res then revealHub() else revealHub() end
@@ -1919,6 +1980,20 @@ task.spawn(function()
             revealHub()
         end
     end)
+end)
+
+-- Revalidation périodique toutes les 5 min
+task.spawn(function()
+    while true do
+        task.wait(300)
+        if hasAny() then
+            local changed = revalidateAllAccess()
+            if changed then
+                if refreshAllLocks then refreshAllLocks() end
+                if render then render() end
+            end
+        end
+    end
 end)
 
 print("[" .. HUB_NAME .. "] v" .. VERSION .. " chargé — RightShift pour toggle")
