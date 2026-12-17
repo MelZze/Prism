@@ -16,7 +16,7 @@ local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
 local HUB_NAME  = "Prism"
-local VERSION   = "3.0"
+local VERSION   = "3.1"
 local DISCORD   = "https://discord.gg/tonserveur"
 
 -- ═══════════════ ICÔNES (Roblox asset IDs) ═══════════════
@@ -377,9 +377,11 @@ local TI_SOFT   = TweenInfo.new(0.35, Enum.EasingStyle.Sine,  Enum.EasingDirecti
 local WIN_W, WIN_H = 700, 470
 
 -- ═══════════════ GAMES + SCRIPTS ═══════════════
+-- Le catalogue est servi par le backend (GET /catalog, éditable dans /admin).
+-- EMBEDDED_GAMES ne sert que si le backend ET le cache local sont indisponibles.
 -- `pattern`  : motif 2x2 pour l'icône de l'onglet (0/1 par cellule)
 -- `placeIds` : liste des PlaceId Roblox du jeu (pour auto-selection au lancement)
-local GAMES = {
+local EMBEDDED_GAMES = {
     { name = "Blox Fruits", pattern = {{1,0},{1,1}}, placeIds = { 2753915549, 4442272183, 7449423635 }, scripts = {
         { name = "Auto Farm",   desc = "Farm auto de mobs",    url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_autofarm.lua" },
         { name = "ESP Players", desc = "Voir les joueurs",     url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/bf_esp.lua" },
@@ -391,6 +393,191 @@ local GAMES = {
         { name = "Player ESP", desc = "Voir les joueurs à travers les murs", url = "https://raw.githubusercontent.com/MelZze/Prism/main/scripts/robrush_esp.lua", settings = "esp" },
     }},
 }
+
+-- ═══════════════ CATALOGUE DYNAMIQUE ═══════════════
+-- Ordre : backend → dernier catalogue valide en cache (writefile) → EMBEDDED_GAMES.
+-- Seules les URLs sous SCRIPT_URL_PREFIXES sont acceptées : un token admin volé
+-- ne permet pas de faire exécuter du code hébergé ailleurs.
+local GAMES, CATALOG_VERSION, CATALOG_SOURCE, refreshCatalogScripts
+do -- helpers du catalogue (portée locale : la limite de 200 locals du chunk est proche)
+    local CATALOG_API         = "https://prism-keys.voksy-social-cloud.workers.dev/catalog"
+    local CATALOG_FILE        = "prism_catalog.json"
+    local CATALOG_TIMEOUT     = 5 -- secondes
+    local SCRIPT_URL_PREFIXES = { "https://raw.githubusercontent.com/MelZze/Prism/" }
+    local SETTINGS_TYPES      = { esp = true }
+
+    -- GET avec délai max (la requête tourne dans un thread séparé)
+    local function httpGetBody(url, timeout)
+        local done, body, err = false, nil, nil
+        task.spawn(function()
+            local fn, fnName = getHttpFunction()
+            if fn then
+                local ok, resp = pcall(fn, { Url = url, Method = "GET" })
+                if not ok then
+                    err = "http_exception (" .. fnName .. "): " .. tostring(resp)
+                elseif not resp then
+                    err = "no_response (" .. fnName .. ")"
+                else
+                    local status = resp.StatusCode or resp.status_code or resp.Status or 0
+                    local rbody  = resp.Body or resp.body or ""
+                    if status >= 200 and status < 300 then
+                        body = rbody
+                    else
+                        err = "http_" .. tostring(status) .. ": " .. tostring(rbody):sub(1, 150)
+                    end
+                end
+            else
+                local ok, res = pcall(function() return game:HttpGet(url) end)
+                if ok then body = res else err = "HttpGet: " .. tostring(res) end
+            end
+            done = true
+        end)
+        local waited = 0
+        while not done and waited < timeout do
+            waited = waited + task.wait(0.05)
+        end
+        if not done then return nil, "timeout (" .. timeout .. "s)" end
+        return body, err
+    end
+
+    local function isAllowedScriptUrl(u)
+        if type(u) ~= "string" or u:find("%s") then return false end
+        for _, p in ipairs(SCRIPT_URL_PREFIXES) do
+            if #u > #p and u:sub(1, #p) == p then return true end
+        end
+        return false
+    end
+
+    local function sanitizePattern(p)
+        local default = {{1,1},{1,1}}
+        if type(p) ~= "table" then return default end
+        local out = {}
+        for r = 1, 2 do
+            local row = p[r]
+            if type(row) ~= "table" then return default end
+            out[r] = {}
+            for c = 1, 2 do
+                if row[c] ~= 0 and row[c] ~= 1 then return default end
+                out[r][c] = row[c]
+            end
+        end
+        return out
+    end
+
+    -- Valide un catalogue décodé ; renvoie la liste de jeux ou nil + raison
+    local function sanitizeCatalog(data)
+        if type(data) ~= "table" or type(data.games) ~= "table" then
+            return nil, "format invalide (games manquant)"
+        end
+        local games, seen = {}, {}
+        for _, g in ipairs(data.games) do
+            local ok = type(g) == "table" and g.enabled ~= false
+                and type(g.name) == "string" and g.name ~= "" and #g.name <= 40
+                and string.lower(g.name) ~= "global" and not seen[g.name]
+            if ok then
+                seen[g.name] = true
+                local placeIds = {}
+                if type(g.placeIds) == "table" then
+                    for _, id in ipairs(g.placeIds) do
+                        if type(id) == "number" and id > 0 and id % 1 == 0 then table.insert(placeIds, id) end
+                    end
+                end
+                local scripts = {}
+                if type(g.scripts) == "table" then
+                    for _, s in ipairs(g.scripts) do
+                        if type(s) == "table" and s.enabled ~= false and type(s.name) == "string" and s.name ~= "" then
+                            if isAllowedScriptUrl(s.url) then
+                                table.insert(scripts, {
+                                    name     = s.name,
+                                    desc     = type(s.desc) == "string" and s.desc or "",
+                                    url      = s.url,
+                                    settings = (type(s.settings) == "string" and SETTINGS_TYPES[s.settings]) and s.settings or nil,
+                                })
+                            else
+                                warn("[Prism:Catalog] URL refusée (" .. g.name .. " / " .. s.name .. ") : " .. tostring(s.url))
+                            end
+                        end
+                    end
+                end
+                table.insert(games, { name = g.name, pattern = sanitizePattern(g.pattern), placeIds = placeIds, scripts = scripts })
+            end
+        end
+        if #games == 0 then return nil, "aucun jeu valide" end
+        return games
+    end
+
+    local function decodeJson(raw)
+        local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
+        if ok then return data end
+        return nil
+    end
+
+    -- Backend uniquement ; met le cache à jour si le catalogue est valide
+    local function fetchRemoteCatalog()
+        local body, err = httpGetBody(CATALOG_API, CATALOG_TIMEOUT)
+        if not body then return nil, err end
+        local data = decodeJson(body)
+        if not data then return nil, "bad_json: " .. tostring(body):sub(1, 100) end
+        local games, why = sanitizeCatalog(data)
+        if not games then return nil, "catalogue rejeté : " .. why end
+        if writefile then pcall(writefile, CATALOG_FILE, body) end
+        return games, data.version
+    end
+
+    local function readCachedCatalog()
+        if not (readfile and isfile) then return nil end
+        local ok, raw = pcall(function() return isfile(CATALOG_FILE) and readfile(CATALOG_FILE) or nil end)
+        if not ok or not raw then return nil end
+        local data = decodeJson(raw)
+        if not data then return nil end
+        local games = sanitizeCatalog(data)
+        if games then return games, data.version end
+        return nil
+    end
+
+    do
+        local games, versionOrErr = fetchRemoteCatalog()
+        if games then
+            GAMES, CATALOG_VERSION, CATALOG_SOURCE = games, versionOrErr, "backend"
+        else
+            warn("[Prism:Catalog] backend indisponible : " .. tostring(versionOrErr))
+            local cached, cachedVersion = readCachedCatalog()
+            if cached then
+                GAMES, CATALOG_VERSION, CATALOG_SOURCE = cached, cachedVersion, "cache local"
+            else
+                GAMES, CATALOG_VERSION, CATALOG_SOURCE = EMBEDDED_GAMES, nil, "embarqué"
+            end
+        end
+        print("[Prism:Catalog]", #GAMES, "jeux · source :", CATALOG_SOURCE, "· v" .. tostring(CATALOG_VERSION or "-"))
+    end
+
+    -- Rafraîchit les scripts des jeux déjà affichés (les onglets restent ceux du lancement).
+    -- Renvoie true si une nouvelle version a été appliquée.
+    function refreshCatalogScripts()
+        local games, version = fetchRemoteCatalog()
+        if not games or version == nil or version == CATALOG_VERSION then return false end
+        local byName = {}
+        for _, g in ipairs(games) do byName[g.name] = g end
+        local shown = {}
+        for _, g in ipairs(GAMES) do
+            shown[g.name] = true
+            local fresh = byName[g.name]
+            if fresh then
+                g.scripts, g.pattern, g.placeIds = fresh.scripts, fresh.pattern, fresh.placeIds
+            else
+                g.scripts = {}
+            end
+        end
+        for name in pairs(byName) do
+            if not shown[name] then
+                print("[Prism:Catalog] nouveau jeu « " .. name .. " » : visible au prochain lancement")
+            end
+        end
+        CATALOG_VERSION, CATALOG_SOURCE = version, "backend"
+        print("[Prism:Catalog] catalogue v" .. tostring(version) .. " appliqué")
+        return true
+    end
+end -- helpers du catalogue
 
 -- Jeu par défaut (premier onglet) depuis qu'il n'y a plus de catégorie "Tous"
 local DEFAULT_GAME = GAMES[1].name
@@ -2823,13 +3010,14 @@ end)
 task.spawn(function()
     while true do
         task.wait(300)
-        if hasAny() then
-            local changed = revalidateAllAccess()
-            if changed then
-                refreshAllLocks()
-                render()
-            end
+        local changed = false
+        if hasAny() and revalidateAllAccess() then
+            refreshAllLocks()
+            changed = true
         end
+        local okCat, catChanged = pcall(refreshCatalogScripts)
+        if okCat and catChanged then changed = true end
+        if changed then render() end
     end
 end)
 
