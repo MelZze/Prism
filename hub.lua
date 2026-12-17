@@ -25,10 +25,14 @@ local DISCORD   = "https://discord.gg/tonserveur"
 --   2. Une fois approuvée, clique dessus, prends l'ID dans l'URL (/catalog/<ID>/...)
 --   3. Mets rbxassetid://<ID> ici
 -- Les IDs ci-dessous sont des placeholders publics qui marchent, remplace-les par les tiens.
+-- NOTE : un asset fraîchement uploadé reste en modération ("Pending") quelques
+-- heures — il ne chargera pas tant qu'il n'est pas approuvé. Tant que c'est le cas,
+-- le hub bascule automatiquement sur l'icône dessinée équivalente.
 local ICONS = {
     discord = "rbxassetid://129766892092914",
     key     = "rbxassetid://139361393292944",
     lock    = "rbxassetid://110211505121111",
+    gear    = nil, -- upload une roue dentée et mets son rbxassetid:// ici
 }
 
 -- ═══════════════ KEY SYSTEM ═══════════════
@@ -470,155 +474,119 @@ local function iconImageWithFallback(parent, assetId, color, sizePx, drawFallbac
     return img
 end
 
--- iconKey / iconLock / iconDiscord fallbacks sont définis plus bas
-local iconKey_img, iconLock_img, iconDiscord_img
+-- iconKey / iconLock / iconDiscord / iconGear fallbacks sont définis plus bas
+local iconKey_img, iconLock_img, iconDiscord_img, iconGear_img
 
--- ═══════════════ ICÔNES DESSINÉES (fallback, si tu préfères sans asset) ═══════════════
+-- ═══════════════ ICÔNES DESSINÉES (fallback propre, sans asset) ═══════════════
+-- Techniques : UICorner(1,0) = cercle · UIStroke sur fond transparent = anneau
+--              Frame.Rotation = dents de l'engrenage orientées autour du centre.
+
+-- Petit helper : conteneur centré
+local function iconBox(parent, w, h)
+    local c = Instance.new("Frame")
+    c.AnchorPoint = Vector2.new(0.5, 0.5)
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromOffset(w, h)
+    c.BackgroundTransparency = 1
+    c.Parent = parent
+    return c
+end
+-- Petit helper : rectangle plein
+local function bar(parent, x, y, w, h, color, radius, rot)
+    local f = Instance.new("Frame")
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.Position = UDim2.new(0, x, 0, y)
+    f.Size = UDim2.fromOffset(w, h)
+    f.BackgroundColor3 = color
+    f.BorderSizePixel = 0
+    f.Rotation = rot or 0
+    f.Parent = parent
+    if radius then
+        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, radius); c.Parent = f
+    end
+    return f
+end
+-- Petit helper : anneau (cercle creux)
+local function ring(parent, cx, cy, size, color, thickness)
+    local f = Instance.new("Frame")
+    f.AnchorPoint = Vector2.new(0.5, 0.5)
+    f.Position = UDim2.new(0, cx, 0, cy)
+    f.Size = UDim2.fromOffset(size, size)
+    f.BackgroundTransparency = 1
+    f.Parent = parent
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1, 0); c.Parent = f
+    local s = Instance.new("UIStroke")
+    s.Color = color; s.Thickness = thickness; s.Parent = f
+    return f
+end
+
+-- ── CLÉ : anneau + tige + 2 dents ──
 local function iconKey(parent, color)
     color = color or Color3.fromRGB(235, 235, 245)
-    local c = Instance.new("Frame")
-    c.AnchorPoint = Vector2.new(0.5, 0.5)
-    c.Position = UDim2.fromScale(0.5, 0.5)
-    c.Size = UDim2.fromOffset(18, 18)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
+    local c = iconBox(parent, 20, 20)
+    ring(c, 5, 10, 9, color, 2)          -- tête
+    bar(c, 12, 10, 10, 2, color)          -- tige
+    bar(c, 14, 12.5, 2, 5, color)         -- dent 1
+    bar(c, 17, 12, 2, 4, color)           -- dent 2
+    return c
+end
 
-    -- Anneau (tête de clé)
-    local ring = Instance.new("Frame")
-    ring.Position = UDim2.new(0, 0, 0.5, -4)
-    ring.Size = UDim2.fromOffset(8, 8)
-    ring.BackgroundColor3 = color
-    ring.BorderSizePixel = 0
-    ring.Parent = c
-    local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(1, 0); rc.Parent = ring
+-- ── CADENAS : anse (anneau masqué en bas) + corps + trou de serrure ──
+local function iconLock(parent, color)
+    color = color or Color3.fromRGB(235, 235, 245)
+    local c = iconBox(parent, 18, 18)
+    -- Anse : anneau dont la moitié basse est recouverte par le corps
+    ring(c, 9, 6.5, 10, color, 2)
+    -- Corps plein
+    local body = bar(c, 9, 12, 14, 10, color, 3)
+    -- Trou de serrure (petit cercle + fente) en "creux" : couleur du parent
+    local holeCol = parent.BackgroundColor3 or Color3.fromRGB(20, 20, 26)
     local hole = Instance.new("Frame")
     hole.AnchorPoint = Vector2.new(0.5, 0.5)
-    hole.Position = UDim2.fromScale(0.5, 0.5)
+    hole.Position = UDim2.new(0, 9, 0, 11)
     hole.Size = UDim2.fromOffset(3, 3)
-    hole.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-    hole.BackgroundTransparency = 1  -- montre le fond du parent
+    hole.BackgroundColor3 = holeCol
     hole.BorderSizePixel = 0
-    hole.Parent = ring
+    hole.ZIndex = (body.ZIndex or 1) + 1
+    hole.Parent = c
     local hc = Instance.new("UICorner"); hc.CornerRadius = UDim.new(1, 0); hc.Parent = hole
-    -- Masque le centre en superposant un cercle couleur parent
-    local mask = Instance.new("Frame")
-    mask.AnchorPoint = Vector2.new(0.5, 0.5)
-    mask.Position = UDim2.fromScale(0.5, 0.5)
-    mask.Size = UDim2.fromOffset(3, 3)
-    mask.BackgroundColor3 = parent.BackgroundColor3 or Color3.fromRGB(18,18,22)
-    mask.BorderSizePixel = 0
-    mask.Parent = ring
-    local mc = Instance.new("UICorner"); mc.CornerRadius = UDim.new(1, 0); mc.Parent = mask
-
-    -- Tige
-    local shaft = Instance.new("Frame")
-    shaft.Position = UDim2.new(0, 8, 0.5, -2)
-    shaft.Size = UDim2.fromOffset(10, 2)
-    shaft.BackgroundColor3 = color
-    shaft.BorderSizePixel = 0
-    shaft.Parent = c
-    -- Encoche
-    local tooth = Instance.new("Frame")
-    tooth.Position = UDim2.new(0, 14, 0.5, 0)
-    tooth.Size = UDim2.fromOffset(2, 4)
-    tooth.BackgroundColor3 = color
-    tooth.BorderSizePixel = 0
-    tooth.Parent = c
+    local slot = bar(c, 9, 13.5, 2, 3, holeCol)
+    slot.ZIndex = (body.ZIndex or 1) + 1
     return c
 end
 
-local function iconLock(parent, color)
-    color = color or Color3.fromRGB(120, 120, 135)
-    local c = Instance.new("Frame")
-    c.AnchorPoint = Vector2.new(0.5, 0.5)
-    c.Position = UDim2.fromScale(0.5, 0.5)
-    c.Size = UDim2.fromOffset(14, 14)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
-
-    -- Corps (rectangle bas)
-    local body = Instance.new("Frame")
-    body.Position = UDim2.new(0, 0, 0, 6)
-    body.Size = UDim2.fromOffset(14, 8)
-    body.BackgroundColor3 = color
-    body.BorderSizePixel = 0
-    body.Parent = c
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 2); bc.Parent = body
-
-    -- Arc (anse)
-    local arcL = Instance.new("Frame")
-    arcL.Position = UDim2.new(0, 2, 0, 0)
-    arcL.Size = UDim2.fromOffset(2, 6)
-    arcL.BackgroundColor3 = color
-    arcL.BorderSizePixel = 0
-    arcL.Parent = c
-    local arcR = Instance.new("Frame")
-    arcR.Position = UDim2.new(0, 10, 0, 0)
-    arcR.Size = UDim2.fromOffset(2, 6)
-    arcR.BackgroundColor3 = color
-    arcR.BorderSizePixel = 0
-    arcR.Parent = c
-    local arcT = Instance.new("Frame")
-    arcT.Position = UDim2.new(0, 2, 0, 0)
-    arcT.Size = UDim2.fromOffset(10, 2)
-    arcT.BackgroundColor3 = color
-    arcT.BorderSizePixel = 0
-    arcT.Parent = c
-    return c
-end
-
+-- ── DISCORD : corps arrondi + 2 yeux + 2 pointes basses ──
 local function iconDiscord(parent, color)
+    color = color or Color3.fromRGB(135, 145, 240)
+    local c = iconBox(parent, 22, 18)
+    -- Pointes basses (avant le corps pour passer dessous)
+    bar(c, 4.5, 14, 5, 5, color, 1, -28)
+    bar(c, 17.5, 14, 5, 5, color, 1, 28)
+    -- Corps
+    local body = bar(c, 11, 9, 20, 14, color, 7)
+    -- Yeux (couleur du fond parent pour l'effet "creux")
+    local eyeCol = parent.BackgroundColor3 or Color3.fromRGB(18, 18, 22)
+    local eyeZ = (body.ZIndex or 1) + 1
+    local eL = bar(c, 7.5, 9, 4, 5, eyeCol)
+    eL.ZIndex = eyeZ
+    local ecL = Instance.new("UICorner"); ecL.CornerRadius = UDim.new(1, 0); ecL.Parent = eL
+    local eR = bar(c, 14.5, 9, 4, 5, eyeCol)
+    eR.ZIndex = eyeZ
+    local ecR = Instance.new("UICorner"); ecR.CornerRadius = UDim.new(1, 0); ecR.Parent = eR
+    return c
+end
+
+-- ── ENGRENAGE : anneau + 8 dents réparties autour ──
+local function iconGear(parent, color)
     color = color or Color3.fromRGB(235, 235, 245)
-    local c = Instance.new("Frame")
-    c.AnchorPoint = Vector2.new(0.5, 0.5)
-    c.Position = UDim2.fromScale(0.5, 0.5)
-    c.Size = UDim2.fromOffset(20, 16)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
-
-    -- Corps du logo (forme bombée simplifiée)
-    local body = Instance.new("Frame")
-    body.AnchorPoint = Vector2.new(0.5, 0.5)
-    body.Position = UDim2.fromScale(0.5, 0.5)
-    body.Size = UDim2.fromOffset(18, 13)
-    body.BackgroundColor3 = color
-    body.BorderSizePixel = 0
-    body.Parent = c
-    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 4); bc.Parent = body
-
-    -- 2 yeux (noirs/fond)
-    local eyeColor = Color3.fromRGB(14, 14, 18)
-    local eyeL = Instance.new("Frame")
-    eyeL.Position = UDim2.new(0.5, -5, 0.5, -1)
-    eyeL.AnchorPoint = Vector2.new(0.5, 0.5)
-    eyeL.Size = UDim2.fromOffset(3, 4)
-    eyeL.BackgroundColor3 = eyeColor
-    eyeL.BorderSizePixel = 0
-    eyeL.Parent = c
-    local ecL = Instance.new("UICorner"); ecL.CornerRadius = UDim.new(1, 0); ecL.Parent = eyeL
-
-    local eyeR = Instance.new("Frame")
-    eyeR.Position = UDim2.new(0.5, 3, 0.5, -1)
-    eyeR.AnchorPoint = Vector2.new(0.5, 0.5)
-    eyeR.Size = UDim2.fromOffset(3, 4)
-    eyeR.BackgroundColor3 = eyeColor
-    eyeR.BorderSizePixel = 0
-    eyeR.Parent = c
-    local ecR = Instance.new("UICorner"); ecR.CornerRadius = UDim.new(1, 0); ecR.Parent = eyeR
-
-    -- Petites "cornes" bas (tentacules du logo)
-    local hornL = Instance.new("Frame")
-    hornL.Position = UDim2.new(0, 2, 1, -3)
-    hornL.Size = UDim2.fromOffset(3, 3)
-    hornL.BackgroundColor3 = color
-    hornL.BorderSizePixel = 0
-    hornL.Parent = c
-    local hornR = Instance.new("Frame")
-    hornR.Position = UDim2.new(1, -5, 1, -3)
-    hornR.Size = UDim2.fromOffset(3, 3)
-    hornR.BackgroundColor3 = color
-    hornR.BorderSizePixel = 0
-    hornR.Parent = c
+    local c = iconBox(parent, 20, 20)
+    -- 8 dents autour du centre
+    for i = 0, 7 do
+        local a = math.rad(i * 45)
+        bar(c, 10 + math.cos(a) * 7.5, 10 + math.sin(a) * 7.5, 5, 4, color, 1, i * 45)
+    end
+    -- Corps : anneau épais (le centre creux fait le trou de l'engrenage)
+    ring(c, 10, 10, 11, color, 3)
     return c
 end
 
@@ -648,9 +616,16 @@ local function iconPlus(parent, color)
 end
 
 -- Bindings des helpers image + fallback vers le dessin
-iconKey_img     = function(parent, color) return iconImageWithFallback(parent, ICONS.key,     color, 18, iconKey) end
-iconLock_img    = function(parent, color) return iconImageWithFallback(parent, ICONS.lock,    color, 14, iconLock) end
-iconDiscord_img = function(parent, color) return iconImageWithFallback(parent, ICONS.discord, color, 20, iconDiscord) end
+-- Si l'asset n'est pas renseigné OU pas encore approuvé, on dessine l'icône.
+local function iconOrDraw(parent, assetId, color, sizePx, drawFn)
+    if not assetId then return drawFn(parent, color) end
+    return iconImageWithFallback(parent, assetId, color, sizePx, drawFn)
+end
+
+iconKey_img     = function(parent, color) return iconOrDraw(parent, ICONS.key,     color, 18, iconKey) end
+iconLock_img    = function(parent, color) return iconOrDraw(parent, ICONS.lock,    color, 14, iconLock) end
+iconDiscord_img = function(parent, color) return iconOrDraw(parent, ICONS.discord, color, 20, iconDiscord) end
+iconGear_img    = function(parent, color) return iconOrDraw(parent, ICONS.gear,    color, 18, iconGear) end
 
 local function iconGame(parent, color, pattern)
     -- Petit 2x2 cube (indifférencié par défaut) ou motif pattern (2x2 bool)
@@ -1464,33 +1439,32 @@ local function addScriptCard(name, desc, gameName, url, index, settingsType)
         gear.Parent = card
         corner(gear, 6)
 
-        -- icône engrenage dessinée (anneau + dents + centre)
-        local gRing = Instance.new("Frame")
-        gRing.AnchorPoint = Vector2.new(0.5, 0.5)
-        gRing.Position = UDim2.fromScale(0.5, 0.5)
-        gRing.Size = UDim2.fromOffset(16, 16)
-        gRing.BackgroundColor3 = C.dim
-        gRing.BorderSizePixel = 0
-        gRing.ZIndex = 2
-        gRing.Parent = gear
-        local grc = Instance.new("UICorner"); grc.CornerRadius = UDim.new(1, 0); grc.Parent = gRing
-        local gHole = Instance.new("Frame")
-        gHole.AnchorPoint = Vector2.new(0.5, 0.5)
-        gHole.Position = UDim2.fromScale(0.5, 0.5)
-        gHole.Size = UDim2.fromOffset(6, 6)
-        gHole.BackgroundColor3 = C.panel2
-        gHole.BorderSizePixel = 0
-        gHole.ZIndex = 2
-        gHole.Parent = gRing
-        local ghc = Instance.new("UICorner"); ghc.CornerRadius = UDim.new(1, 0); ghc.Parent = gHole
+        -- Vraie roue dentée (asset si dispo, sinon dessin)
+        local gIcon = iconGear_img(gear, C.dim)
+
+        -- Recolore toutes les parties de l'icône au survol
+        local function tintGear(col)
+            if not gIcon then return end
+            if gIcon:IsA("ImageLabel") then
+                tween(gIcon, TI_FAST, { ImageColor3 = col })
+            else
+                for _, part in ipairs(gIcon:GetDescendants()) do
+                    if part:IsA("Frame") and part.BackgroundTransparency < 1 then
+                        tween(part, TI_FAST, { BackgroundColor3 = col })
+                    elseif part:IsA("UIStroke") then
+                        tween(part, TI_FAST, { Color = col })
+                    end
+                end
+            end
+        end
 
         gear.MouseEnter:Connect(function()
             tween(gear, TI_FAST, { BackgroundColor3 = C.cardHov })
-            tween(gRing, TI_FAST, { BackgroundColor3 = C.accent })
+            tintGear(C.accent)
         end)
         gear.MouseLeave:Connect(function()
             tween(gear, TI_FAST, { BackgroundColor3 = C.panel2 })
-            tween(gRing, TI_FAST, { BackgroundColor3 = C.dim })
+            tintGear(C.dim)
         end)
         gear.MouseButton1Click:Connect(function()
             if settingsType == "esp" then showEspSettings() end
