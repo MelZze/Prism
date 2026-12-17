@@ -3,6 +3,9 @@
 --  UI fluide : ressorts, voiles de fondu, indicateur glissant
 -- ═══════════════════════════════════════════
 
+if not game:IsLoaded() then game.Loaded:Wait() end
+task.wait()
+
 local Players            = game:GetService("Players")
 local UserInputService   = game:GetService("UserInputService")
 local TweenService       = game:GetService("TweenService")
@@ -10,8 +13,8 @@ local RunService         = game:GetService("RunService")
 local HttpService        = game:GetService("HttpService")
 local Lighting           = game:GetService("Lighting")
 
-local player             = Players.LocalPlayer
-local playerGui          = player:WaitForChild("PlayerGui")
+local player             = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+local playerGui          = player:WaitForChild("PlayerGui", 10)
 local coreGui            = game:GetService("CoreGui")
 
 -- ═══════════════ CONFIG ═══════════════
@@ -597,11 +600,24 @@ local function detectCurrentGame()
 end
 
 -- ═══════════════ NETTOYAGE ═══════════════
--- Ne plus scanner CoreGui par nom (détecté par Byfron) : on track notre propre ref
 do
     local env = (getgenv and getgenv()) or _G
+    -- Déconnecter les anciens événements (survit aux téléports via getgenv)
+    local oldConns = env["__prism_conns"]
+    if oldConns then
+        for _, c in ipairs(oldConns) do pcall(function() c:Disconnect() end) end
+    end
+    env["__prism_conns"] = {}
+    -- Détruire l'ancien GUI
     local prev = env["__prism_gui"]
     if prev and typeof(prev) == "Instance" then pcall(function() prev:Destroy() end) end
+end
+
+local function trackConn(conn)
+    local env = (getgenv and getgenv()) or _G
+    local t = env["__prism_conns"]
+    if t then t[#t + 1] = conn end
+    return conn
 end
 
 -- ═══════════════ FORWARD DECLARATIONS ═══════════════
@@ -1026,13 +1042,13 @@ dragZone.InputBegan:Connect(function(input)
         startPos = main.Position
     end
 end)
-UserInputService.InputEnded:Connect(function(input)
+trackConn(UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
     or input.UserInputType == Enum.UserInputType.Touch then
         dragging = false
     end
-end)
-UserInputService.InputChanged:Connect(function(input)
+end))
+trackConn(UserInputService.InputChanged:Connect(function(input)
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
     or input.UserInputType == Enum.UserInputType.Touch) then
         local d = input.Position - dragStart
@@ -1041,7 +1057,7 @@ UserInputService.InputChanged:Connect(function(input)
                                  startPos.Y.Scale, startPos.Y.Offset + d.Y),
         })
     end
-end)
+end))
 
 -- ═══════════════ SIDEBAR ═══════════════
 local SIDEBAR_W = 196
@@ -1500,13 +1516,13 @@ do -- drag du bouton rouvrir (un drag ne déclenche pas l'ouverture)
             reopen:SetAttribute("_didDrag", false)
         end
     end)
-    UserInputService.InputEnded:Connect(function(input)
+    trackConn(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
             dragging2 = false
         end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
+    end))
+    trackConn(UserInputService.InputChanged:Connect(function(input)
         if dragging2 and (input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch) then
             local d = input.Position - dragStart2
@@ -1514,7 +1530,7 @@ do -- drag du bouton rouvrir (un drag ne déclenche pas l'ouverture)
             reopen.Position = UDim2.new(startPos2.X.Scale, startPos2.X.Offset + d.X,
                                         startPos2.Y.Scale, startPos2.Y.Offset + d.Y)
         end
-    end)
+    end))
 end
 
 -- ═══════════════ TOASTS ═══════════════
@@ -2093,12 +2109,12 @@ reopen.MouseButton1Click:Connect(function()
 end)
 
 -- Raccourci clavier
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConn(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
         if isOpen then task.spawn(closeHub) else task.spawn(openHub) end
     end
-end)
+end))
 
 -- ═══════════════ KEY DIALOG (réutilisable : page d'entrée + ajout clé) ═══════════════
 function showKeyDialog(opts, onSuccess)
@@ -3055,10 +3071,11 @@ task.spawn(function()
     end)
 end)
 
--- Revalidation périodique toutes les 5 min
+-- Revalidation périodique toutes les 5 min (s'arrête si le GUI est détruit = téléport)
 task.spawn(function()
-    while true do
+    while gui and gui.Parent do
         task.wait(300)
+        if not gui or not gui.Parent then break end
         local changed = false
         if hasAny() and revalidateAllAccess() then
             refreshAllLocks()
