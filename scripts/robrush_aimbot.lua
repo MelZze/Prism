@@ -1,5 +1,7 @@
 -- ═══════════════════════════════════════════
---  Prism · Rob Rush — Aimbot v2
+--  Prism · Rob Rush — Aimbot v3
+--  v3 : chargement par étapes (print + courte pause) pour localiser le crash
+--  natif dans les logs Roblox, qui s'écrivent en temps réel.
 --  v2 : RenderStepped:Connect au lieu de BindToRenderStep (crash natif sur
 --  l'exécuteur de kindmops ; l'ESP prouve que RenderStepped y est stable).
 --  Visée caméra (pas de mousemoverel) : le rayon du curseur est amené sur la
@@ -14,12 +16,13 @@ local Workspace        = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
-local AIM_VERSION = 2
+local AIM_VERSION = 3
 
 -- Repères de chargement dans un fichier (flush immédiat, contrairement aux logs
 -- Roblox qui perdent les dernières lignes lors d'un crash natif).
 local DEBUG_FILE = "prism_aim_debug.txt"
-local function mark(stage)
+local function mark(stage, pause)
+    print("[Prism:Aim] étape : " .. stage)
     pcall(function()
         local line = os.date("%H:%M:%S") .. " " .. stage .. "\n"
         if appendfile and isfile and isfile(DEBUG_FILE) then
@@ -28,9 +31,11 @@ local function mark(stage)
             writefile(DEBUG_FILE, line)
         end
     end)
+    -- Pause au chargement : la ligne est écrite dans le log avant l'étape suivante
+    if pause then task.wait(0.3) end
 end
 pcall(function() if writefile then writefile(DEBUG_FILE, "") end end)
-mark("start v" .. AIM_VERSION)
+mark("start v" .. AIM_VERSION, true)
 
 -- ═══════════════ CONFIG ═══════════════
 -- Unités : fov = rayon en pixels (viewport) · maxDistance = studs (0 = illimité)
@@ -67,7 +72,7 @@ if genv.__PrismAim then
     pcall(genv.__PrismAim.destroy)
     genv.__PrismAim = nil
 end
-mark("old instance stopped")
+mark("old instance stopped", true)
 
 -- ═══════════════ CERCLE DE FOV ═══════════════
 local function guiParents()
@@ -102,6 +107,8 @@ do
     end
 end
 
+mark("screengui parented", true)
+
 local fovCircle = Instance.new("Frame")
 fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
 fovCircle.BackgroundTransparency = 1
@@ -117,7 +124,7 @@ local fovStroke = Instance.new("UIStroke")
 fovStroke.Thickness = 1
 fovStroke.Transparency = 0.35
 fovStroke.Parent = fovCircle
-mark("gui ready")
+mark("gui ready", true)
 
 -- ═══════════════ ÉTAT ═══════════════
 local connections = {}
@@ -163,6 +170,7 @@ end
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.IgnoreWater = true
+mark("raycast params", true)
 
 local function isVisible(cam, part, targetChar)
     local filter = { targetChar, cam }
@@ -276,7 +284,7 @@ connections[#connections + 1] = RunService.RenderStepped:Connect(function(dt)
         end
     end
 end)
-mark("render loop connected")
+mark("render loop connected", true)
 
 -- ═══════════════ ENTRÉES ═══════════════
 connections[#connections + 1] = UserInputService.InputBegan:Connect(function(input, gp)
@@ -305,8 +313,10 @@ connections[#connections + 1] = UserInputService.InputEnded:Connect(function(inp
 end)
 
 -- Perte de focus : on relâche tout (InputEnded n'arrive pas toujours)
+mark("input connected", true)
 connections[#connections + 1] = UserInputService.WindowFocusReleased:Connect(releaseAll)
 connections[#connections + 1] = LocalPlayer.CharacterRemoving:Connect(releaseAll)
+mark("focus/character connected", true)
 
 -- ═══════════════ CONTRÔLEUR ═══════════════
 -- Ne touche pas à CFG.enabled : la config est partagée avec l'instance qui relance le script.
@@ -327,6 +337,6 @@ genv.__PrismAim = {
 }
 _G.PrismAim = genv.__PrismAim
 
-mark("loaded")
+mark("loaded", true)
 print(string.format("[Prism:Aim] v%d chargé — %s %s · armer/désarmer %s",
     AIM_VERSION, CFG.activation == "toggle" and "basculer" or "maintenir", CFG.aimKey, CFG.toggleKey))
