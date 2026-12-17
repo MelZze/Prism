@@ -1,5 +1,6 @@
 -- ═══════════════════════════════════════════
---  Prism · Rob Rush — Aimbot v4
+--  Prism · Rob Rush — Aimbot v5
+--  v5 : ne touche plus jamais à l'instance d'une autre place (crash après téléport).
 --  v4 : diagnostic de ciblage (raisons de rejet loggées pendant l'activation).
 --  v3 : chargement par étapes (print + courte pause) pour localiser le crash
 --  natif dans les logs Roblox, qui s'écrivent en temps réel.
@@ -17,7 +18,8 @@ local Workspace        = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
-local AIM_VERSION = 4
+local AIM_VERSION = 5
+local SESSION_ID = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
 
 -- Repères de chargement dans un fichier (flush immédiat, contrairement aux logs
 -- Roblox qui perdent les dernières lignes lors d'un crash natif).
@@ -68,13 +70,6 @@ end
 
 local function c3(t) return Color3.fromRGB(t[1], t[2], t[3]) end
 
--- ═══════════════ ARRÊT DE L'ANCIENNE INSTANCE ═══════════════
-if genv.__PrismAim then
-    pcall(genv.__PrismAim.destroy)
-    genv.__PrismAim = nil
-end
-mark("old instance stopped", true)
-
 -- ═══════════════ CERCLE DE FOV ═══════════════
 local function guiParents()
     local list = {}
@@ -86,6 +81,31 @@ local function guiParents()
     list[#list + 1] = LocalPlayer:WaitForChild("PlayerGui")
     return list
 end
+
+-- Identité de la session : un téléport (lobby → partie) crée un nouveau DataModel.
+-- Certains exécuteurs gardent getgenv() d'une place à l'autre : le contrôleur de
+-- l'ancienne place pointe alors vers des objets libérés, et les toucher fait
+-- crasher le client. On ne nettoie donc qu'une instance de CETTE session.
+local function guiExistsHere(name)
+    for _, p in ipairs(guiParents()) do
+        local found = false
+        pcall(function() found = p:FindFirstChild(name) ~= nil end)
+        if found then return true end
+    end
+    return false
+end
+
+-- ═══════════════ ARRÊT DE L'ANCIENNE INSTANCE ═══════════════
+if genv.__PrismAim then
+    local old = genv.__PrismAim
+    genv.__PrismAim = nil
+    if old.session == SESSION_ID or (old.session == nil and guiExistsHere("PrismAim")) then
+        pcall(old.destroy)
+    else
+        print("[Prism:Aim] instance d'une autre place ignorée (pas de nettoyage)")
+    end
+end
+mark("old instance stopped", true)
 
 for _, p in ipairs(guiParents()) do
     pcall(function()
@@ -379,6 +399,7 @@ end
 
 genv.__PrismAim = {
     version = AIM_VERSION,
+    session = SESSION_ID,
     config  = CFG,
     toggle  = function() CFG.enabled = not CFG.enabled; if not CFG.enabled then releaseAll() end end,
     set     = function(k, v) CFG[k] = v end,

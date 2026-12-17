@@ -1,5 +1,6 @@
 -- ═══════════════════════════════════════════
---  Prism · Rob Rush — Player ESP v4
+--  Prism · Rob Rush — Player ESP v5
+--  v5 : ne touche plus jamais à l'instance d'une autre place (crash après téléport).
 --  Rendu 100% GUI Roblox (Frames/TextLabels dans un ScreenGui) :
 --  aucune dépendance à la Drawing API de l'exécuteur → pas de crash natif.
 --  Config live via getgenv().PrismESPConfig (le panneau du hub écrit dedans).
@@ -12,7 +13,8 @@ local Workspace        = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local genv = (getgenv and getgenv()) or _G
-local ESP_VERSION = 4
+local ESP_VERSION = 5
+local SESSION_ID = tostring(game.PlaceId) .. ":" .. tostring(game.JobId)
 
 -- ═══════════════ CONFIG ═══════════════
 local DEFAULTS = {
@@ -51,19 +53,6 @@ end
 local function c3(t) return Color3.fromRGB(t[1], t[2], t[3]) end
 local function rainbowColor() return Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1) end
 
--- ═══════════════ ARRÊT DE L'ANCIENNE INSTANCE ═══════════════
--- Les versions < 4 utilisaient Drawing : on coupe seulement leurs connexions
--- (on ne touche pas à leurs objets Drawing, c'est ce qui faisait crasher).
-if genv.__PrismESP then
-    local old = genv.__PrismESP
-    if old.version == ESP_VERSION then
-        pcall(old.destroy)
-    else
-        pcall(old.softStop)
-    end
-    genv.__PrismESP = nil
-end
-
 -- ═══════════════ SCREENGUI DE RENDU ═══════════════
 local function guiParents()
     local list = {}
@@ -74,6 +63,35 @@ local function guiParents()
     pcall(function() list[#list + 1] = game:GetService("CoreGui") end)
     list[#list + 1] = LocalPlayer:WaitForChild("PlayerGui")
     return list
+end
+
+-- Identité de la session : un téléport (lobby → partie) crée un nouveau DataModel.
+-- Certains exécuteurs gardent getgenv() d'une place à l'autre : le contrôleur de
+-- l'ancienne place pointe alors vers des objets libérés, et les toucher fait
+-- crasher le client. On ne nettoie donc qu'une instance de CETTE session.
+-- Instances < v5 (sans `session`) : leur GUI présente dans le DataModel ACTUEL
+-- prouve qu'elles viennent de cette session (recherche sûre, objets courants).
+local function guiExistsHere(name)
+    for _, p in ipairs(guiParents()) do
+        local found = false
+        pcall(function() found = p:FindFirstChild(name) ~= nil end)
+        if found then return true end
+    end
+    return false
+end
+
+-- ═══════════════ ARRÊT DE L'ANCIENNE INSTANCE ═══════════════
+if genv.__PrismESP then
+    local old = genv.__PrismESP
+    genv.__PrismESP = nil
+    local sameSession = (old.session == SESSION_ID)
+        or (old.session == nil and guiExistsHere("PrismESP"))
+    if sameSession then
+        -- Les versions < 4 utilisaient Drawing : softStop coupe seulement leurs connexions
+        if old.version == ESP_VERSION then pcall(old.destroy) else pcall(old.softStop) end
+    else
+        print("[Prism:ESP] instance d'une autre place ignorée (pas de nettoyage)")
+    end
 end
 
 for _, p in ipairs(guiParents()) do
@@ -464,6 +482,7 @@ end
 
 genv.__PrismESP = {
     version  = ESP_VERSION,
+    session  = SESSION_ID,
     config   = CFG,
     toggle   = function() CFG.enabled = not CFG.enabled end,
     set      = function(k, v) CFG[k] = v end,
@@ -472,4 +491,4 @@ genv.__PrismESP = {
 }
 _G.PrismESP = genv.__PrismESP
 
-print("[Prism:ESP] v4 (rendu GUI) chargé — " .. #Players:GetPlayers() .. " joueurs · toggle " .. tostring(CFG.toggleKey))
+print("[Prism:ESP] v" .. ESP_VERSION .. " (rendu GUI) chargé — " .. #Players:GetPlayers() .. " joueurs · toggle " .. tostring(CFG.toggleKey))
