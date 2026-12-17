@@ -113,22 +113,49 @@ local BONES_R6 = {
 }
 local MAX_BONES = #BONES_R15
 
+-- Création LAZY : on ne crée que l'essentiel au départ (8 objets/joueur).
+-- Les corners (8) et le skeleton (14) ne sont créés QUE si la feature est activée,
+-- sinon on sature la Drawing API sur un serveur plein → crash.
 local function makeEspObject()
-    local o = {
+    return {
         boxFull   = newSquare(1),
         boxOutline= newSquare(3),
-        corners   = {},          -- 8 lignes pour le corner-box
         name      = newText(),
         dist      = newText(),
         tracer    = newLine(1),
-        head      = newCircle(1),
         hpBg      = newSquare(1),
         hpFill    = newSquare(1),
-        skeleton  = {},          -- lignes d'os
+        head      = nil,         -- créé à la demande
+        corners   = nil,         -- créés à la demande
+        skeleton  = nil,         -- créés à la demande
     }
-    for i = 1, 8 do o.corners[i] = newLine(1) end
-    for i = 1, MAX_BONES do o.skeleton[i] = newLine(1) end
-    return o
+end
+
+local function ensureHead(o)
+    if not o.head then
+        local ok, circle = pcall(newCircle, 1)
+        if ok and circle then
+            o.head = circle
+        else
+            CFG.headCircle = false -- exécuteur ne gère pas Circle : on désactive proprement
+            return nil
+        end
+    end
+    return o.head
+end
+local function ensureCorners(o)
+    if not o.corners then
+        o.corners = {}
+        for i = 1, 8 do o.corners[i] = newLine(1) end
+    end
+    return o.corners
+end
+local function ensureSkeleton(o)
+    if not o.skeleton then
+        o.skeleton = {}
+        for i = 1, MAX_BONES do o.skeleton[i] = newLine(1) end
+    end
+    return o.skeleton
 end
 
 local function hideAll(o)
@@ -137,11 +164,11 @@ local function hideAll(o)
     o.name.Visible = false
     o.dist.Visible = false
     o.tracer.Visible = false
-    o.head.Visible = false
     o.hpBg.Visible = false
     o.hpFill.Visible = false
-    for _, l in ipairs(o.corners) do l.Visible = false end
-    for _, l in ipairs(o.skeleton) do l.Visible = false end
+    if o.head then o.head.Visible = false end
+    if o.corners then for _, l in ipairs(o.corners) do l.Visible = false end end
+    if o.skeleton then for _, l in ipairs(o.skeleton) do l.Visible = false end end
 end
 
 local function destroyEspObject(o)
@@ -183,8 +210,9 @@ local function tracerFrom(viewport)
     else return Vector2.new(viewport.X / 2, viewport.Y) end
 end
 
--- Dessine le corner-box dans les 8 lignes
+-- Dessine le corner-box dans les 8 lignes (créées à la demande)
 local function drawCorners(obj, x, y, w, h, col)
+    ensureCorners(obj)
     local len = math.min(w, h) * 0.28
     local pts = {
         {x,     y,      1,0,  0,1},   -- haut-gauche
@@ -204,8 +232,9 @@ local function drawCorners(obj, x, y, w, h, col)
     end
 end
 
--- Dessine le squelette
+-- Dessine le squelette (lignes créées à la demande)
 local function drawSkeleton(obj, char, col)
+    ensureSkeleton(obj)
     local isR15 = char:FindFirstChild("UpperTorso") ~= nil
     local bones = isR15 and BONES_R15 or BONES_R6
     local idx = 1
@@ -295,10 +324,13 @@ local function onRender()
                     if headPart then
                         local hp, hOn = Camera:WorldToViewportPoint(headPart.Position)
                         if hOn and hp.Z > 0 then
-                            o.head.Position = Vector2.new(hp.X, hp.Y)
-                            o.head.Radius = math.max(3, w * 0.22)
-                            o.head.Color = CFG.rainbow and col or c3(CFG.colHead)
-                            o.head.Visible = true
+                            local hc = ensureHead(o)
+                            if hc then
+                                hc.Position = Vector2.new(hp.X, hp.Y)
+                                hc.Radius = math.max(3, w * 0.22)
+                                hc.Color = CFG.rainbow and col or c3(CFG.colHead)
+                                hc.Visible = true
+                            end
                         end
                     end
                 end
